@@ -40,6 +40,78 @@ PAGES = ["ChatIT", "CallIT", "WatchIT", "Besties"]
 PAGE_ICONS = {"ChatIT": "💬", "CallIT": "📞", "WatchIT": "📰", "Besties": "⭐"}
 CEO_USERNAME = "Akshaj_Ceo_Official"
 COMMENT_EMOJIS = ["👍", "❤️", "😂", "😮", "😢"]
+TOUR_STEPS = [
+    {
+        "title": "Account (the goated menu)",
+        "focus": "Primary spotlight",
+        "page": None,
+        "search_hint": "",
+        "body": (
+            "Open <b>ACCOUNT</b> in the sidebar for the best tools in PingIT: your <b>connection token</b> "
+            "(share it instead of a phone number), <b>Time zone</b> for timestamps, <b>Message sound</b>, "
+            "<b>Phone layout</b> (manual mobile UI toggle), <b>Download history</b> (JSON backup), and "
+            "<b>Emergency Broadcast</b> if you're the CEO."
+        ),
+        "cta": "Open Account popover",
+    },
+    {
+        "title": "Search bar (tokens & guardrails)",
+        "focus": "Primary spotlight",
+        "page": None,
+        "search_hint": "",
+        "body": (
+            "Use the top search bar to find people by <b>username</b> (partial/case-insensitive) or "
+            "<b>exact token</b>. Results render above your current page with instant Besty/Chat buttons. "
+            "On <b>Besties</b>, searching temporarily hides the list so button keys don't collide."
+        ),
+        "cta": "Focus Search bar",
+    },
+    {
+        "title": "Besties (requests & circle)",
+        "focus": "Primary spotlight",
+        "page": "Besties",
+        "search_hint": "",
+        "body": (
+            "<b>Requests</b> holds incoming invites to accept or decline; <b>Your besties</b> is your circle. "
+            "<b>PingAI</b> stays auto-linked here without a remove button, and tapping <b>Chat</b> jumps straight "
+            "into the thread (unhiding it if needed)."
+        ),
+        "cta": "Go to Besties",
+    },
+    {
+        "title": "ChatIT power tools",
+        "focus": "Feature walkthrough",
+        "page": "ChatIT",
+        "search_hint": "",
+        "body": (
+            "Beyond sending texts, <b>PingAI</b> can read images and context, and <b>More / Message options</b> "
+            "gives you pinning, starring, forwarding, per-chat search, JSON/text export, and media cache cleanup."
+        ),
+        "cta": "Go to ChatIT",
+    },
+    {
+        "title": "WatchIT threads & statuses",
+        "focus": "Feature walkthrough",
+        "page": "WatchIT",
+        "search_hint": "",
+        "body": (
+            "Switch between <b>Feed</b> and 24-hour bestie-only <b>Status</b> posts. Inside <b>Comments</b>, "
+            "use the compact <b>😊 React</b> popover for emoji chips and <b>↩️ Reply</b> for nested replies."
+        ),
+        "cta": "Go to WatchIT",
+    },
+    {
+        "title": "CallIT & upcoming XR",
+        "focus": "Feature walkthrough",
+        "page": "CallIT",
+        "search_hint": "",
+        "body": (
+            "Start <b>Voice</b> or <b>Video</b> calls with besties and check your call log. The <b>VR</b>, "
+            "<b>AR</b>, and <b>MR</b> tiles sit right below as locked <b>Coming soon</b> previews."
+        ),
+        "cta": "Go to CallIT",
+    },
+]
 TIMEZONES = [
     "Etc/GMT+12",
     "Pacific/Pago_Pago",
@@ -99,6 +171,11 @@ button[kind="tertiary"]:hover{border-color:var(--acc)!important;background:var(-
 .topbar{display:flex;align-items:center;justify-content:space-between;gap:12px;background:var(--nav);border:1px solid var(--line);border-radius:14px;padding:12px 18px;margin-top:8px;margin-bottom:12px}
 .ptitle{font-size:1.25rem;font-weight:800;color:#fff;margin:0;line-height:1.3}
 .subhint{font-size:.82rem;color:var(--mute)}
+.tour-card{background:#121A24;border:1px solid #2DD4BF55;border-left:4px solid var(--acc);border-radius:14px;padding:12px 16px;margin-bottom:10px}
+.tour-top{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:4px}
+.tour-title{font-size:1rem;font-weight:800;color:#fff}
+.tour-tag{font-size:.72rem;font-weight:700;text-transform:uppercase;letter-spacing:.06em;color:var(--acc);background:#2DD4BF1A;padding:2px 8px;border-radius:999px}
+.tour-body{font-size:.9rem;color:#D7DEE7;line-height:1.45}
 .rail-head{font-size:.78rem;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:var(--mute);margin-bottom:8px}
 .chat-head{display:flex;align-items:center;justify-content:space-between;gap:12px;background:var(--nav);border:1px solid var(--line);border-radius:14px;padding:10px 14px;margin-bottom:10px}
 .av{display:inline-flex;width:38px;height:38px;border-radius:50%;align-items:center;justify-content:center;color:#fff!important;font-weight:700;margin-right:10px;font-size:.95rem;flex-shrink:0}
@@ -598,7 +675,8 @@ def login():
         if not st.form_submit_button(mode, type="primary", width="stretch"):
             return
     rows = q("SELECT * FROM users WHERE name=?", name)
-    if mode == "Create account":
+    is_signup = mode == "Create account"
+    if is_signup:
         if not (3 <= len(name) <= 20 and re.fullmatch(r"[A-Za-z0-9_]+( [A-Za-z0-9_]+)*", name)):
             return st.error("Username: 3 to 20 characters. Letters, numbers, _ and single spaces are fine, like Chai bhai.")
         if is_reserved_name(name):
@@ -616,7 +694,57 @@ def login():
     else:
         return st.error("Wrong username or password.")
     st.session_state.uid = uid
+    if is_signup:
+        st.session_state.tour_step = 0
     st.rerun()
+
+
+# ---------- guided tour ----------
+def start_tour():
+    st.session_state.tour_step = 0
+
+
+def stop_tour():
+    st.session_state.pop("tour_step", None)
+
+
+def apply_tour_step(step_idx):
+    step = TOUR_STEPS[step_idx]
+    st.session_state.tour_step = step_idx
+    if step["page"] in PAGES:
+        st.session_state.page = step["page"]
+        st.query_params["nav"] = step["page"]
+        if step["page"] == PAGES[0]:
+            st.session_state.chat_open = False
+
+
+def render_tour():
+    idx = st.session_state.get("tour_step")
+    if idx is None:
+        return
+    idx = max(0, min(int(idx), len(TOUR_STEPS) - 1))
+    step = TOUR_STEPS[idx]
+    st.markdown(
+        f'<div class="tour-card">'
+        f'<div class="tour-top"><span class="tour-title">Step {idx + 1} of {len(TOUR_STEPS)} · {html.escape(step["title"])}</span>'
+        f'<span class="tour-tag">{html.escape(step["focus"])}</span></div>'
+        f'<div class="tour-body">{step["body"]}</div>'
+        f'</div>',
+        unsafe_allow_html=True,
+    )
+    c_back, c_go, c_next, c_skip = st.columns([1, 1.5, 1.2, 1], gap="small")
+    c_back.button("← Back", key="tour_back", disabled=idx == 0, on_click=apply_tour_step, args=(idx - 1,), width="stretch")
+    if step["page"] in PAGES:
+        c_go.button(step["cta"], key="tour_go", on_click=apply_tour_step, args=(idx,), width="stretch")
+    elif idx == 0:
+        c_go.caption("Tip: click your name under ACCOUNT in the sidebar.")
+    else:
+        c_go.caption("Tip: type in the search bar right below.")
+    if idx < len(TOUR_STEPS) - 1:
+        c_next.button("Next →", key="tour_next", type="primary", on_click=apply_tour_step, args=(idx + 1,), width="stretch")
+    else:
+        c_next.button("Finish ✓", key="tour_done", type="primary", on_click=stop_tour, width="stretch")
+    c_skip.button("Skip", key="tour_skip", on_click=stop_tour, width="stretch")
 
 
 # ---------- chats ----------
@@ -1299,6 +1427,7 @@ with st.sidebar:
         st.selectbox("Time zone", tz_opts, index=tz_opts.index(me["tz"]), key="tz_pick", on_change=save_tz)
         st.toggle("Message sound", value=True, key="sound")
         st.toggle("Phone layout", value=is_mobile(), key="phone_ui", on_change=save_view)
+        st.button("🧭 Take app tour", on_click=start_tour, width="stretch")
         if is_ceo(me):
             if st.button("🚨 Emergency Broadcast", type="primary", width="stretch"):
                 st.session_state["show_broadcast_form"] = True
@@ -1316,6 +1445,7 @@ st.markdown(f'<div class="topbar"><div><div class="ptitle">{page}</div>'
 
 ringing()
 notifier()
+render_tour()
 
 if st.session_state.get("global_search", "").strip():
     s_col, c_col = st.columns([11, 1], vertical_alignment="center")
