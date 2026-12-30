@@ -1205,7 +1205,7 @@ def render_comment_card(c, is_reply=False, parent_author=None):
         "↩️ Reply",
         key=f"reply_cmt_{cid}",
         on_click=st.session_state.update,
-        kwargs={f"cmt_reply_{c['post']}": cid},
+        kwargs={f"cmt_reply_{c['post']}": cid, f"cmt_open_{c['post']}": True},
     )
     st.markdown('</div>', unsafe_allow_html=True)
 
@@ -1251,8 +1251,12 @@ def watchit(searching=False):
                 cmts = q("""SELECT c.*,u.name FROM comments c JOIN users u ON u.id=c.uid
                     WHERE c.post=? ORDER BY c.id ASC""", pid)
                 reply_key = f"cmt_reply_{pid}"
+                open_key = f"cmt_open_{pid}"
                 active_reply_id = st.session_state.get(reply_key)
-                with st.expander(f"Comments ({len(cmts)})", expanded=bool(active_reply_id)):
+                if open_key not in st.session_state:
+                    st.session_state[open_key] = False
+                is_open = st.session_state[open_key] or bool(active_reply_id)
+                with st.expander(f"Comments ({len(cmts)})", expanded=is_open):
                     by_id = {c["id"]: c for c in cmts}
                     top_level = [c for c in cmts if not c["parent_id"] or c["parent_id"] not in by_id]
                     replies_by_parent = {}
@@ -1276,8 +1280,8 @@ def watchit(searching=False):
                         x_col.button(
                             "✖",
                             key=f"cancel_reply_{pid}",
-                            on_click=st.session_state.pop,
-                            args=(reply_key, None),
+                            on_click=st.session_state.update,
+                            kwargs={reply_key: None, open_key: True},
                             width="stretch",
                         )
 
@@ -1289,6 +1293,7 @@ def watchit(searching=False):
                             q("INSERT INTO comments(post,uid,body,ts,parent_id) VALUES(?,?,?,?,?)",
                               pid, me["id"], reply.strip(), time.time(), parent)
                             st.session_state.pop(reply_key, None)
+                            st.session_state[open_key] = True
                             st.rerun()
 
 
