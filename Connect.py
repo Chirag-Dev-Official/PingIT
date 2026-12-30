@@ -39,6 +39,7 @@ MIN_PW = 7  # passwords only need to be above 6 characters; any characters are a
 PAGES = ["ChatIT", "CallIT", "WatchIT", "Besties"]
 PAGE_ICONS = {"ChatIT": "💬", "CallIT": "📞", "WatchIT": "📰", "Besties": "⭐"}
 CEO_USERNAME = "Akshaj_Ceo_Official"
+COMMENT_EMOJIS = ["👍", "❤️", "😂", "😮", "😢"]
 TIMEZONES = [
     "Etc/GMT+12",
     "Pacific/Pago_Pago",
@@ -116,6 +117,14 @@ button[kind="tertiary"]:hover{border-color:var(--acc)!important;background:var(-
 .coming-soon{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;min-height:54px;border:1px dashed var(--line);border-radius:10px;background:#0D1218;color:var(--mute);opacity:.72;cursor:not-allowed;pointer-events:none;user-select:none;padding:6px 4px}
 .coming-soon b{font-size:.88rem;color:#A8B4C4}
 .coming-soon span{font-size:.66rem;text-transform:uppercase;letter-spacing:.06em;background:#1B2330;color:var(--acc);padding:2px 6px;border-radius:999px;font-weight:700}
+.cmt-card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:8px 11px;margin:4px 0}
+.cmt-reply{margin-left:20px;border-left:2px solid var(--acc);background:#121720}
+.cmt-meta{font-size:.78rem;color:var(--mute);margin-bottom:2px}
+.cmt-meta b{color:#E6EDF3}
+.cmt-body{font-size:.9rem;color:#E6EDF3;white-space:pre-wrap;overflow-wrap:anywhere}
+.cmt-chips{display:flex;flex-wrap:wrap;gap:4px;margin-top:5px}
+.cmt-chip{font-size:.78rem;background:#202936;border:1px solid #2F3A4B;border-radius:999px;padding:1px 7px;color:#E6EDF3}
+.cmt-banner{font-size:.82rem;background:#2DD4BF14;border-left:3px solid var(--acc);padding:6px 10px;border-radius:8px;color:#D7DEE7}
 iframe{max-width:100% !important}
 
 /* Desktop chat list row polish */
@@ -136,6 +145,7 @@ iframe{max-width:100% !important}
   .av{width:40px;height:40px;font-size:.95rem;margin-right:8px}
   .bubble{max-width:90%;padding:8px 12px;font-size:.93rem;border-radius:14px 14px 14px 4px}
   .me{border-radius:14px 14px 4px 14px}
+  .cmt-reply{margin-left:10px}
 
   /* 3. Dense, borderless WhatsApp-style chat rows on phone */
   .chat-row-wrap [data-testid="stVerticalBlockBorderWrapper"]{
@@ -221,7 +231,7 @@ SCHEMA = {
     "posts": "id INTEGER PRIMARY KEY, uid INT, body TEXT, file BLOB, mime TEXT, story INT, ts REAL",
     "chatset": "uid INT, peer INT, pin INT DEFAULT 0, hidden INT DEFAULT 0, cleared REAL DEFAULT 0, seen REAL, UNIQUE(uid,peer)",
     "likes": "post INT, uid INT, UNIQUE(post,uid)",
-    "comments": "id INTEGER PRIMARY KEY, post INT, uid INT, body TEXT, ts REAL",
+    "comments": "id INTEGER PRIMARY KEY, post INT, uid INT, body TEXT, ts REAL, parent_id INT DEFAULT NULL, react TEXT DEFAULT ''",
     "meta": "key TEXT PRIMARY KEY, value TEXT",
 }
 
@@ -248,6 +258,13 @@ def store(schema_key):
                 if table == "users" and "view_mode" not in cols:
                     cols.append("view_mode")
                     values.append("desktop")
+                if table == "comments":
+                    if "parent_id" not in cols:
+                        cols.append("parent_id")
+                        values.append(None)
+                    if "react" not in cols:
+                        cols.append("react")
+                        values.append("")
                 con.execute(f"INSERT INTO {table}({','.join(cols)}) VALUES({','.join('?' * len(cols))})", values)
     con.commit()
     return con, threading.RLock()
@@ -304,7 +321,7 @@ def history():
         "calls": q("""SELECT x.name AS caller, y.name AS callee, kind, ts FROM calls c
             JOIN users x ON x.id=c.s JOIN users y ON y.id=c.r WHERE c.s=? OR c.r=? ORDER BY c.id""", uid, uid),
         "posts": q("SELECT body, story, ts FROM posts WHERE uid=?", uid),
-        "comments": q("SELECT post, body, ts FROM comments WHERE uid=?", uid),
+        "comments": q("SELECT post, body, parent_id, ts FROM comments WHERE uid=?", uid),
     }
     return json.dumps({k: [{**dict(r), "ts": clock(r["ts"], me["tz"])} for r in v] for k, v in data.items()},
                       ensure_ascii=False, indent=2)
@@ -988,6 +1005,55 @@ def ringing():
 
 
 # ---------- WatchIT ----------
+def react_comment(cid, emoji):
+    mine = f"{me['id']}:"
+    rows = q("SELECT react FROM comments WHERE id=?", cid)
+    if not rows:
+        return
+    cur = [x for x in (rows[0]["react"] or "").split(",") if x]
+    new = [x for x in cur if not x.startswith(mine)]
+    if mine + emoji not in cur:
+        new.append(mine + emoji)
+    q("UPDATE comments SET react=? WHERE id=?", ",".join(new), cid)
+
+
+def comment_chips_html(react_str):
+    counts = {}
+    for entry in (react_str or "").split(","):
+        if ":" in entry:
+            _, em = entry.split(":", 1)
+            if em:
+                counts[em] = counts.get(em, 0) + 1
+    if not counts:
+        return ""
+    chips = "".join(f'<span class="cmt-chip">{html.escape(em)} {n}</span>' for em, n in counts.items())
+    return f'<div class="cmt-chips">{chips}</div>'
+
+
+def render_comment_card(c, is_reply=False, parent_author=None):
+    cid = c["id"]
+    cls = "cmt-card cmt-reply" if is_reply else "cmt-card"
+    reply_note = f' · replying to <b>{html.escape(parent_author)}</b>' if (is_reply and parent_author) else ""
+    st.markdown(
+        f'<div class="{cls}">'
+        f'<div class="cmt-meta"><b>{html.escape(c["name"])}</b> · {clock(c["ts"], me["tz"])}{reply_note}</div>'
+        f'<div class="cmt-body">{html.escape(c["body"])}</div>'
+        f'{comment_chips_html(c["react"])}'
+        f'</div>',
+        unsafe_allow_html=True,
+    )
+    cols = st.columns([1, 1, 1, 1, 1, 1.8], gap="small")
+    for col, em in zip(cols[:5], COMMENT_EMOJIS):
+        col.button(em, key=f"cr_{cid}_{em}", on_click=react_comment, args=(cid, em), width="stretch")
+    cols[5].button(
+        "↩️ Reply",
+        key=f"reply_cmt_{cid}",
+        on_click=st.session_state.update,
+        kwargs={f"cmt_reply_{c['post']}": cid},
+        width="stretch",
+    )
+
+
 def watchit(searching=False):
     composer, stream = st.columns([1.05, 1.95], gap="medium")
     with composer:
@@ -1026,13 +1092,47 @@ def watchit(searching=False):
                 st.button(f"{'❤️' if liked else '🤍'} {count}", key=f"l{pid}", on_click=q, args=(
                     "DELETE FROM likes WHERE post=? AND uid=?" if liked else "INSERT OR IGNORE INTO likes VALUES(?,?)",
                     pid, me["id"]))
-                with st.expander("Comments"):
-                    for c in q("SELECT c.body,u.name FROM comments c JOIN users u ON u.id=c.uid WHERE post=?", pid):
-                        st.text(f"{c['name']}: {c['body']}")
+                cmts = q("""SELECT c.*,u.name FROM comments c JOIN users u ON u.id=c.uid
+                    WHERE c.post=? ORDER BY c.id ASC""", pid)
+                reply_key = f"cmt_reply_{pid}"
+                active_reply_id = st.session_state.get(reply_key)
+                with st.expander(f"Comments ({len(cmts)})", expanded=bool(active_reply_id)):
+                    by_id = {c["id"]: c for c in cmts}
+                    top_level = [c for c in cmts if not c["parent_id"] or c["parent_id"] not in by_id]
+                    replies_by_parent = {}
+                    for c in cmts:
+                        if c["parent_id"] and c["parent_id"] in by_id:
+                            replies_by_parent.setdefault(c["parent_id"], []).append(c)
+
+                    for c in top_level:
+                        render_comment_card(c, is_reply=False)
+                        for r in replies_by_parent.get(c["id"], []):
+                            render_comment_card(r, is_reply=True, parent_author=c["name"])
+
+                    if active_reply_id and active_reply_id in by_id:
+                        target = by_id[active_reply_id]
+                        b_col, x_col = st.columns([6.5, 1], vertical_alignment="center")
+                        b_col.markdown(
+                            f'<div class="cmt-banner">↩️ Replying to <b>{html.escape(target["name"])}</b>: '
+                            f'{html.escape(target["body"][:70])}</div>',
+                            unsafe_allow_html=True,
+                        )
+                        x_col.button(
+                            "✖",
+                            key=f"cancel_reply_{pid}",
+                            on_click=st.session_state.pop,
+                            args=(reply_key, None),
+                            width="stretch",
+                        )
+
                     with st.form(f"f{pid}", clear_on_submit=True):
-                        reply = st.text_input("Add a comment")
-                        if st.form_submit_button("Comment", width="stretch") and reply:
-                            q("INSERT INTO comments(post,uid,body,ts) VALUES(?,?,?,?)", pid, me["id"], reply, time.time())
+                        placeholder = f"Reply to {by_id[active_reply_id]['name']}..." if (active_reply_id and active_reply_id in by_id) else "Add a comment"
+                        reply = st.text_input("Add a comment", placeholder=placeholder, label_visibility="collapsed")
+                        if st.form_submit_button("Reply" if (active_reply_id and active_reply_id in by_id) else "Comment", width="stretch") and reply.strip():
+                            parent = active_reply_id if (active_reply_id and active_reply_id in by_id) else None
+                            q("INSERT INTO comments(post,uid,body,ts,parent_id) VALUES(?,?,?,?,?)",
+                              pid, me["id"], reply.strip(), time.time(), parent)
+                            st.session_state.pop(reply_key, None)
                             st.rerun()
 
 
