@@ -208,27 +208,10 @@ iframe{max-width:100% !important}
 }
 </style>""", unsafe_allow_html=True)
 
-# Detect viewport width once via query param so Python can choose split-pane vs single-screen
-components.html("""
-<script>
-(function() {
-  const isMobile = window.parent.innerWidth <= 768;
-  const url = new URL(window.parent.location.href);
-  const current = url.searchParams.get('vp');
-  const next = isMobile ? 'm' : 'd';
-  if (current !== next) {
-    url.searchParams.set('vp', next);
-    window.parent.history.replaceState({}, '', url);
-    window.parent.location.reload();
-  }
-})();
-</script>
-""", height=0)
-
 
 # ---------- data: kept in pingit.json, queried through an in-memory database ----------
 SCHEMA = {
-    "users": "id INTEGER PRIMARY KEY, name TEXT UNIQUE COLLATE NOCASE, salt BLOB, pw BLOB, token TEXT UNIQUE, tz TEXT DEFAULT 'UTC'",
+    "users": "id INTEGER PRIMARY KEY, name TEXT UNIQUE COLLATE NOCASE, salt BLOB, pw BLOB, token TEXT UNIQUE, tz TEXT DEFAULT 'UTC', view_mode TEXT DEFAULT 'desktop'",
     "besties": "a INT, b INT, status TEXT, UNIQUE(a,b)",
     "messages": "id INTEGER PRIMARY KEY, s INT, r INT, body TEXT, file BLOB, fname TEXT, mime TEXT, ts REAL, reply INT, edited INT DEFAULT 0, gone INT DEFAULT 0, hide TEXT DEFAULT ',', stars TEXT DEFAULT ',', react TEXT DEFAULT ''",
     "calls": "id INTEGER PRIMARY KEY, s INT, r INT, kind TEXT, room TEXT, ts REAL",
@@ -259,6 +242,9 @@ def store(schema_key):
                 if table == "users" and "tz" not in cols:
                     cols.append("tz")
                     values.append("UTC")
+                if table == "users" and "view_mode" not in cols:
+                    cols.append("view_mode")
+                    values.append("desktop")
                 con.execute(f"INSERT INTO {table}({','.join(cols)}) VALUES({','.join('?' * len(cols))})", values)
     con.commit()
     return con, threading.RLock()
@@ -285,7 +271,9 @@ def q(sql, *args):
 
 
 def is_mobile():
-    return st.query_params.get("vp", "d") == "m"
+    if "me" in globals() and me:
+        return (me["view_mode"] or "desktop") == "mobile"
+    return False
 
 
 def get_tz(tz_name=None):
@@ -355,8 +343,8 @@ def seed_ceo_account():
         return
     salt = secrets.token_bytes(16)
     try:
-        q("INSERT INTO users(name,salt,pw,token,tz) VALUES(?,?,?,?,?)",
-          CEO_USERNAME, salt, hashed(ceo_pw, salt), make_token(), "Asia/Kolkata")
+        q("INSERT INTO users(name,salt,pw,token,tz,view_mode) VALUES(?,?,?,?,?,?)",
+          CEO_USERNAME, salt, hashed(ceo_pw, salt), make_token(), "Asia/Kolkata", "desktop")
     except sqlite3.IntegrityError:
         pass
 
@@ -416,7 +404,8 @@ def ai_id():
             q("UPDATE messages SET body=? WHERE s=? AND (body LIKE ? OR body LIKE ?)", GREETING, rows[0]["id"],
               "Hi, I'm Sam%", "Hi, I'm ConnectAI%")
         return None if rows[0]["pw"] else rows[0]["id"]
-    sid = q("INSERT INTO users(name,salt,pw,token,tz) VALUES('PingAI',?,?,?,'UTC')", b"", b"", make_token())
+    sid = q("INSERT INTO users(name,salt,pw,token,tz,view_mode) VALUES('PingAI',?,?,?,'UTC','desktop')",
+            b"", b"", make_token())
     q("INSERT INTO posts(uid,body,story,ts) VALUES(?,?,0,?)", sid, "Welcome to PingIT! 🎉", time.time())
     return sid
 
@@ -581,8 +570,8 @@ def login():
             return st.error(f"Password must be at least {MIN_PW} characters. Any characters are fine.")
         salt = secrets.token_bytes(16)
         try:
-            uid = q("INSERT INTO users(name,salt,pw,token,tz) VALUES(?,?,?,?,?)",
-                    name, salt, hashed(pw, salt), make_token(), tz or "UTC")
+            uid = q("INSERT INTO users(name,salt,pw,token,tz,view_mode) VALUES(?,?,?,?,?,?)",
+                    name, salt, hashed(pw, salt), make_token(), tz or "UTC", "desktop")
         except sqlite3.IntegrityError:
             return st.error("That username is taken. Try another.")
     elif rows and secrets.compare_digest(rows[0]["pw"], hashed(pw, rows[0]["salt"])):
@@ -1144,6 +1133,13 @@ def save_tz():
     q("UPDATE users SET tz=? WHERE id=?", st.session_state.tz_pick, me["id"])
 
 
+def save_view():
+    mode = "mobile" if st.session_state.phone_ui else "desktop"
+    q("UPDATE users SET view_mode=? WHERE id=?", mode, me["id"])
+    if mode == "mobile":
+        st.session_state.chat_open = False
+
+
 # Sync bottom mobile nav clicks via query param
 qp_nav = st.query_params.get("nav")
 if qp_nav in PAGES and qp_nav != st.session_state.get("page"):
@@ -1168,6 +1164,7 @@ with st.sidebar:
         tz_opts = TIMEZONES if me["tz"] in TIMEZONES else [me["tz"], *TIMEZONES]
         st.selectbox("Time zone", tz_opts, index=tz_opts.index(me["tz"]), key="tz_pick", on_change=save_tz)
         st.toggle("Message sound", value=True, key="sound")
+        st.toggle("Phone layout", value=is_mobile(), key="phone_ui", on_change=save_view)
         if is_ceo(me):
             if st.button("🚨 Emergency Broadcast", type="primary", width="stretch"):
                 st.session_state["show_broadcast_form"] = True
@@ -1215,10 +1212,10 @@ else:
     st.caption("Clear the search to see your besties.")
 
 # 2. Fixed bottom tab bar on phone
-vp_val = st.query_params.get("vp", "m" if is_mobile() else "d")
-nav_links = "".join(
-    f'<a href="?vp={vp_val}&nav={p}" target="_self" class="{"active" if p == page else ""}">'
-    f'<span class="ico">{PAGE_ICONS[p]}</span><span>{p}</span></a>'
-    for p in PAGES
-)
-st.markdown(f'<div class="mobile-nav">{nav_links}</div>', unsafe_allow_html=True)
+if is_mobile():
+    nav_links = "".join(
+        f'<a href="?nav={p}" target="_self" class="{"active" if p == page else ""}">'
+        f'<span class="ico">{PAGE_ICONS[p]}</span><span>{p}</span></a>'
+        for p in PAGES
+    )
+    st.markdown(f'<div class="mobile-nav">{nav_links}</div>', unsafe_allow_html=True)
