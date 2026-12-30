@@ -117,14 +117,31 @@ button[kind="tertiary"]:hover{border-color:var(--acc)!important;background:var(-
 .coming-soon{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;min-height:54px;border:1px dashed var(--line);border-radius:10px;background:#0D1218;color:var(--mute);opacity:.72;cursor:not-allowed;pointer-events:none;user-select:none;padding:6px 4px}
 .coming-soon b{font-size:.88rem;color:#A8B4C4}
 .coming-soon span{font-size:.66rem;text-transform:uppercase;letter-spacing:.06em;background:#1B2330;color:var(--acc);padding:2px 6px;border-radius:999px;font-weight:700}
-.cmt-card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:8px 11px;margin:4px 0}
-.cmt-reply{margin-left:20px;border-left:2px solid var(--acc);background:#121720}
+.cmt-card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:8px 11px;margin-top:8px;margin-bottom:2px}
+.cmt-reply{margin-left:22px;border-left:2px solid var(--acc);background:#121720}
 .cmt-meta{font-size:.78rem;color:var(--mute);margin-bottom:2px}
 .cmt-meta b{color:#E6EDF3}
 .cmt-body{font-size:.9rem;color:#E6EDF3;white-space:pre-wrap;overflow-wrap:anywhere}
-.cmt-chips{display:flex;flex-wrap:wrap;gap:4px;margin-top:5px}
-.cmt-chip{font-size:.78rem;background:#202936;border:1px solid #2F3A4B;border-radius:999px;padding:1px 7px;color:#E6EDF3}
+.cmt-chips{display:flex;flex-wrap:wrap;gap:4px;margin-top:6px}
+.cmt-chip{font-size:.76rem;background:#202936;border:1px solid #2F3A4B;border-radius:999px;padding:1px 7px;color:#E6EDF3}
+.cmt-chip.mine{border-color:var(--acc);background:#2DD4BF1A;color:#CFFAF3}
 .cmt-banner{font-size:.82rem;background:#2DD4BF14;border-left:3px solid var(--acc);padding:6px 10px;border-radius:8px;color:#D7DEE7}
+.cmt-actions .stButton button,.cmt-actions [data-testid="stPopover"]>button{
+  min-height:28px !important;
+  height:28px !important;
+  padding:0 10px !important;
+  font-size:.78rem !important;
+  border-radius:999px !important;
+  background:transparent !important;
+  border:1px solid transparent !important;
+  color:var(--mute) !important;
+  box-shadow:none !important;
+}
+.cmt-actions .stButton button:hover,.cmt-actions [data-testid="stPopover"]>button:hover{
+  background:#1D2633 !important;
+  border-color:var(--line) !important;
+  color:#E6EDF3 !important;
+}
 iframe{max-width:100% !important}
 
 /* Desktop chat list row polish */
@@ -1019,14 +1036,21 @@ def react_comment(cid, emoji):
 
 def comment_chips_html(react_str):
     counts = {}
+    mine_emojis = set()
+    mine_prefix = f"{me['id']}:"
     for entry in (react_str or "").split(","):
         if ":" in entry:
-            _, em = entry.split(":", 1)
+            uid_s, em = entry.split(":", 1)
             if em:
                 counts[em] = counts.get(em, 0) + 1
+                if uid_s == str(me["id"]) or entry.startswith(mine_prefix):
+                    mine_emojis.add(em)
     if not counts:
         return ""
-    chips = "".join(f'<span class="cmt-chip">{html.escape(em)} {n}</span>' for em, n in counts.items())
+    chips = "".join(
+        f'<span class="cmt-chip{" mine" if em in mine_emojis else ""}">{html.escape(em)} {n}</span>'
+        for em, n in counts.items()
+    )
     return f'<div class="cmt-chips">{chips}</div>'
 
 
@@ -1042,16 +1066,21 @@ def render_comment_card(c, is_reply=False, parent_author=None):
         f'</div>',
         unsafe_allow_html=True,
     )
-    cols = st.columns([1, 1, 1, 1, 1, 1.8], gap="small")
-    for col, em in zip(cols[:5], COMMENT_EMOJIS):
-        col.button(em, key=f"cr_{cid}_{em}", on_click=react_comment, args=(cid, em), width="stretch")
-    cols[5].button(
+    st.markdown('<div class="cmt-actions">', unsafe_allow_html=True)
+    pad_left = 0.28 if is_reply else 0.0
+    cols = st.columns([pad_left, 1.35, 1.15, 4.0], gap="small") if is_reply else st.columns([1.35, 1.15, 4.5], gap="small")
+    react_col, reply_col = (cols[1], cols[2]) if is_reply else (cols[0], cols[1])
+    with react_col.popover("😊 React"):
+        e_cols = st.columns(5)
+        for ecol, em in zip(e_cols, COMMENT_EMOJIS):
+            ecol.button(em, key=f"cr_{cid}_{em}", on_click=react_comment, args=(cid, em), width="stretch")
+    reply_col.button(
         "↩️ Reply",
         key=f"reply_cmt_{cid}",
         on_click=st.session_state.update,
         kwargs={f"cmt_reply_{c['post']}": cid},
-        width="stretch",
     )
+    st.markdown('</div>', unsafe_allow_html=True)
 
 
 def watchit(searching=False):
