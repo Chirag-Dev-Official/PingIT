@@ -523,25 +523,59 @@ def ai_id():
     return sid
 
 
+PINGIT_KNOWLEDGE = """PingIT complete product reference (for PingAI answers):
+- Leadership: The CEO of PingIT is Akshaj Arun. Do not disclose any internal CEO credentials, admin controls, emergency broadcast mechanics, or account-seeding details.
+- Identity & Auth: Phone-number-free sign-in with Log in or Create account. Usernames must be 3 to 20 characters (letters, numbers, underscores, and single spaces; reserved names are blocked). Passwords must be at least 7 characters. Passwords use PBKDF2-HMAC-SHA256 with a random salt.
+- Connection Tokens: Every user receives a unique 8-character token (3 digits, 2 letters, 1 currency symbol, 2 special characters). Sharing the token lets others look you up without exposing a phone number.
+- Storage & Persistence: Data is persisted to pingit.json (migrating legacy connectit.json or chatit.json if present) and queried via an in-memory SQLite database. Per-user JSON history export includes messages, calls, posts, and comments.
+- Navigation & Layout: Four main pages are ChatIT, CallIT, WatchIT, and Besties. Desktop uses a sidebar and split-pane chats; Phone layout (manual toggle in ACCOUNT or <=768px screens) switches to single-screen flows with a fixed bottom tab bar synced via ?nav=.
+- ACCOUNT Menu: Displays your name and connection token, Time zone selector (IANA zones, defaulting to UTC or Asia/Kolkata on signup), Message sound toggle (Web Audio chime when new incoming messages arrive while the tab is open), Phone layout toggle, Take app tour replay button, Download history (JSON), and Log out.
+- Guided Tour: 6-step walkthrough (Account Settings, Search & Lookup Rules, Besties Directory, ChatIT Controls, WatchIT Posts & Threads, CallIT & Upcoming Modes) with Back, jump CTA, Next/Finish, and Skip. Triggered automatically after Create account (not Log in), and replayable anytime from ACCOUNT.
+- Global Search: Matches exact connection tokens (case-insensitive) or partial case-insensitive usernames above the active page with inline Besty/Chat actions and a clear button. On Besties, an active search temporarily hides the directory to prevent duplicate button keys.
+- Besties: Manages incoming Requests (accept/decline) and Your besties (accepted circle, with remove option except for PingAI). PingAI is auto-linked as your AI besty on first entry.
+- ChatIT: Pinned chats sort above unpinned chats, then by newest visible message, with unread badges and message previews. Supports text, replies, attachments up to 10 MB (images, video, audio, files), per-chat search, Contact info, Starred messages, pin/unpin, export (.txt), Clear chat, Delete chat (hides until new activity), and Delete cache (media). Message options supports copying, 5 emoji reactions (👍, ❤️, 😂, 😮, 😢), reply, star/unstar, delete for me, edit/delete-for-everyone on your own messages, and forwarding.
+- WatchIT: Composer creates Feed posts or 24-hour bestie-only Status updates (up to 10 MB). Supports likes, nested comment threads, a React popover with emoji chips, Reply banners, and keeping the Comments dropdown open after submitting comments or replies.
+- CallIT: Supports Voice and Video calls (with VDO.ninja room embeds, new-tab fallback, incoming call alerts, and call history). VR, AR, and MR tiles are locked as Coming soon.
+- PingAI Boundaries: Never claim to read or access a user's other chats, and never claim to answer or place calls directly."""
+
+
 def canned_reply(text):
-    words = set(re.findall("[a-z]+", text.lower()))
+    low = (text or "").lower()
+    words = set(re.findall("[a-z]+", low))
     if not text:
         return "Got your file. Looks great! 📎"
+    if "ceo" in words or "founder" in words or "akshaj" in words:
+        return "The CEO of PingIT is Akshaj Arun."
+    if "token" in words or "find" in words or "search" in words:
+        return "PingIT uses connection tokens instead of phone numbers. Check ACCOUNT for yours, or search exact tokens or partial usernames in the top bar."
+    if "tour" in words or "tutorial" in words:
+        return "The 6-step tour starts after Create account (not Log in), and you can replay it anytime from ACCOUNT → Take app tour."
+    if "layout" in words or "mobile" in words or "phone" in words or "timezone" in words or "sound" in words:
+        return "In ACCOUNT you can set your Time zone, toggle Message sound, switch Phone layout, export JSON history, or log out."
+    if "export" in words or "backup" in words or "cache" in words or "pin" in words or "star" in words:
+        return "ChatIT has pinning, starring, forwarding, per-chat search, .txt export, and media cache cleanup under More and Message options."
+    if "watchit" in words or "status" in words or "comment" in words:
+        return "WatchIT has Feed posts and 24-hour bestie-only Status updates, plus likes, nested comment replies, and emoji reaction chips."
+    if {"vr", "ar", "mr"} & words:
+        return "In CallIT, Voice and Video are active, while VR, AR, and MR are locked as Coming soon."
     if "call" in words:
-        return "I'm a demo besty so I can't pick up, but try out the call screen!"
+        return "I can't answer calls myself, but you can start Voice or Video calls with besties in CallIT."
     if words & {"hi", "hello", "hey"}:
-        return "Hey! 👋 How's your day going?"
+        return "Hey! 👋 How's your day going? Ask me anything or about PingIT."
     if "help" in words:
-        return "Try the emoji buttons, attach a photo, or post in WatchIT."
+        return "Ask me about ChatIT, CallIT, WatchIT, Besties, tokens, exports, Phone layout, or the onboarding tour."
     return rng.choice(["Nice! Tell me more 😄", "Haha, I like that!", "Got it 👍", "Sounds fun!"])
 
 
 GREETING = "Hi, I'm PingAI ✨ your first besty! Ask me anything, from homework to ideas to what to reply to a friend."
 AI_MODEL = "gemini-3.5-flash-lite"  # if you get a "NotFound" error, try "gemini-2.5-flash"
-AI_PROMPT = ("You are PingAI, the built-in AI assistant of the PingIT chat app, living in the person's chat list "
-             "like a friend. Reply in short, warm, WhatsApp-style messages, in the language the person writes in. "
-             "Use plain text, no markdown headings. You can answer questions, brainstorm, write and translate. "
-             "You cannot make or answer calls, and you cannot see the person's other chats.")
+AI_PROMPT = (
+    "You are PingAI, the built-in AI assistant of the PingIT chat app, living in the person's chat list "
+    "like a friend. Reply in short, warm, WhatsApp-style messages, in the language the person writes in. "
+    "Use plain text, no markdown headings. You can answer questions, brainstorm, write, translate, and "
+    "explain any user-facing detail of PingIT using the reference below.\n\n"
+    + PINGIT_KNOWLEDGE
+)
 
 
 def api_key():
