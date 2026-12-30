@@ -113,6 +113,9 @@ button[kind="tertiary"]:hover{border-color:var(--acc)!important;background:var(-
 .badge{display:inline-flex;align-items:center;justify-content:center;min-width:22px;height:22px;padding:0 6px;background:var(--acc);color:var(--ink)!important;border-radius:999px;font-weight:800;font-size:.73rem;line-height:1;flex-shrink:0}
 .peek{font-size:.8rem;color:var(--mute);margin:0 0 0 48px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .wa-time{font-size:.74rem;color:var(--mute);white-space:nowrap}
+.coming-soon{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;min-height:54px;border:1px dashed var(--line);border-radius:10px;background:#0D1218;color:var(--mute);opacity:.72;cursor:not-allowed;pointer-events:none;user-select:none;padding:6px 4px}
+.coming-soon b{font-size:.88rem;color:#A8B4C4}
+.coming-soon span{font-size:.66rem;text-transform:uppercase;letter-spacing:.06em;background:#1B2330;color:var(--acc);padding:2px 6px;border-radius:999px;font-weight:700}
 iframe{max-width:100% !important}
 
 /* Desktop chat list row polish */
@@ -956,9 +959,11 @@ def callit(searching=False):
                 r1[0].button("📞 Voice", on_click=start_call, args=(other, "Voice"), width="stretch")
                 r1[1].button("🎥 Video", on_click=start_call, args=(other, "Video"), width="stretch")
                 r2 = st.columns(3)
-                r2[0].button("🥽 VR", on_click=start_call, args=(other, "3D-VR"), width="stretch")
-                r2[1].button("📱 AR", on_click=start_call, args=(other, "3D-AR"), width="stretch")
-                r2[2].button("🌀 MR", on_click=start_call, args=(other, "3D-MR"), width="stretch")
+                for col, ico, label in zip(r2, ("🥽", "📱", "🌀"), ("VR", "AR", "MR")):
+                    col.markdown(
+                        f'<div class="coming-soon" aria-disabled="true"><b>{ico} {label}</b><span>Coming soon</span></div>',
+                        unsafe_allow_html=True,
+                    )
             else:
                 st.info("Add a besty to make your first call.")
     with log:
