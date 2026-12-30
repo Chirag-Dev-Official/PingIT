@@ -42,72 +42,71 @@ CEO_USERNAME = "Akshaj_Ceo_Official"
 COMMENT_EMOJIS = ["👍", "❤️", "😂", "😮", "😢"]
 TOUR_STEPS = [
     {
-        "title": "Account (the goated menu)",
+        "title": "Account Settings",
         "focus": "Primary spotlight",
         "page": None,
         "search_hint": "",
         "body": (
-            "Open <b>ACCOUNT</b> in the sidebar for the best tools in PingIT: your <b>connection token</b> "
-            "(share it instead of a phone number), <b>Time zone</b> for timestamps, <b>Message sound</b>, "
-            "<b>Phone layout</b> (manual mobile UI toggle), <b>Download history</b> (JSON backup), and "
-            "<b>Emergency Broadcast</b> if you're the CEO."
+            "Open <b>ACCOUNT</b> in the sidebar to manage core preferences: your <b>connection token</b> "
+            "(used for discovery instead of a phone number), <b>Time zone</b> for timestamps, <b>Message sound</b>, "
+            "<b>Phone layout</b> (manual mobile interface toggle), and <b>Download history</b> (JSON backup)."
         ),
         "cta": "Open Account popover",
     },
     {
-        "title": "Search bar (tokens & guardrails)",
+        "title": "Search & Lookup Rules",
         "focus": "Primary spotlight",
         "page": None,
         "search_hint": "",
         "body": (
-            "Use the top search bar to find people by <b>username</b> (partial/case-insensitive) or "
-            "<b>exact token</b>. Results render above your current page with instant Besty/Chat buttons. "
-            "On <b>Besties</b>, searching temporarily hides the list so button keys don't collide."
+            "Use the search bar above the workspace to locate users by <b>username</b> (partial, case-insensitive) "
+            "or <b>exact token</b>. Matching results appear above the active view with direct actions. On <b>Besties</b>, "
+            "active searches temporarily hide the directory to prevent duplicate button keys."
         ),
         "cta": "Focus Search bar",
     },
     {
-        "title": "Besties (requests & circle)",
+        "title": "Besties Directory",
         "focus": "Primary spotlight",
         "page": "Besties",
         "search_hint": "",
         "body": (
-            "<b>Requests</b> holds incoming invites to accept or decline; <b>Your besties</b> is your circle. "
-            "<b>PingAI</b> stays auto-linked here without a remove button, and tapping <b>Chat</b> jumps straight "
-            "into the thread (unhiding it if needed)."
+            "<b>Requests</b> lists incoming invitations to accept or decline; <b>Your besties</b> displays your "
+            "connected contacts. <b>PingAI</b> remains linked by default without a removal option, and selecting "
+            "<b>Chat</b> opens the conversation directly."
         ),
         "cta": "Go to Besties",
     },
     {
-        "title": "ChatIT power tools",
+        "title": "ChatIT Controls",
         "focus": "Feature walkthrough",
         "page": "ChatIT",
         "search_hint": "",
         "body": (
-            "Beyond sending texts, <b>PingAI</b> can read images and context, and <b>More / Message options</b> "
-            "gives you pinning, starring, forwarding, per-chat search, JSON/text export, and media cache cleanup."
+            "<b>PingAI</b> supports context and image inputs, while <b>More</b> and <b>Message options</b> provide "
+            "per-chat search, pinning, starring, forwarding, transcript export, and media cache removal."
         ),
         "cta": "Go to ChatIT",
     },
     {
-        "title": "WatchIT threads & statuses",
+        "title": "WatchIT Posts & Threads",
         "focus": "Feature walkthrough",
         "page": "WatchIT",
         "search_hint": "",
         "body": (
-            "Switch between <b>Feed</b> and 24-hour bestie-only <b>Status</b> posts. Inside <b>Comments</b>, "
-            "use the compact <b>😊 React</b> popover for emoji chips and <b>↩️ Reply</b> for nested replies."
+            "Switch between <b>Feed</b> and 24-hour <b>Status</b> updates for besties. Within <b>Comments</b>, "
+            "use the <b>React</b> menu for reaction counts and <b>Reply</b> for threaded responses."
         ),
         "cta": "Go to WatchIT",
     },
     {
-        "title": "CallIT & upcoming XR",
+        "title": "CallIT & Upcoming Modes",
         "focus": "Feature walkthrough",
         "page": "CallIT",
         "search_hint": "",
         "body": (
-            "Start <b>Voice</b> or <b>Video</b> calls with besties and check your call log. The <b>VR</b>, "
-            "<b>AR</b>, and <b>MR</b> tiles sit right below as locked <b>Coming soon</b> previews."
+            "Initiate <b>Voice</b> or <b>Video</b> calls with besties and review prior sessions in call history. "
+            "The <b>VR</b>, <b>AR</b>, and <b>MR</b> options are listed as upcoming capabilities."
         ),
         "cta": "Go to CallIT",
     },
@@ -737,9 +736,9 @@ def render_tour():
     if step["page"] in PAGES:
         c_go.button(step["cta"], key="tour_go", on_click=apply_tour_step, args=(idx,), width="stretch")
     elif idx == 0:
-        c_go.caption("Tip: click your name under ACCOUNT in the sidebar.")
+        c_go.caption("Tip: select your name under ACCOUNT in the sidebar.")
     else:
-        c_go.caption("Tip: type in the search bar right below.")
+        c_go.caption("Tip: use the search bar directly below.")
     if idx < len(TOUR_STEPS) - 1:
         c_next.button("Next →", key="tour_next", type="primary", on_click=apply_tour_step, args=(idx + 1,), width="stretch")
     else:
