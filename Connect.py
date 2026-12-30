@@ -1392,11 +1392,16 @@ def clear_search():
 
 
 def save_tz():
-    q("UPDATE users SET tz=? WHERE id=?", st.session_state.tz_pick, me["id"])
+    tz = st.session_state.get("tz_pick")
+    if tz:
+        q("UPDATE users SET tz=? WHERE id=?", tz, me["id"])
 
 
 def save_view():
-    mode = "mobile" if st.session_state.phone_ui else "desktop"
+    phone_ui = st.session_state.get("phone_ui")
+    if phone_ui is None:
+        return
+    mode = "mobile" if phone_ui else "desktop"
     q("UPDATE users SET view_mode=? WHERE id=?", mode, me["id"])
     if mode == "mobile":
         st.session_state.chat_open = False
