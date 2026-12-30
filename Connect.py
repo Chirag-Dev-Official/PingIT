@@ -37,6 +37,7 @@ for old in ("connectit.json", "chatit.json"):  # keep data saved under the earli
 MAX_MB = 10
 MIN_PW = 7  # passwords only need to be above 6 characters; any characters are allowed
 PAGES = ["ChatIT", "CallIT", "WatchIT", "Besties"]
+PAGE_ICONS = {"ChatIT": "💬", "CallIT": "📞", "WatchIT": "📰", "Besties": "⭐"}
 CEO_USERNAME = "Akshaj_Ceo_Official"
 TIMEZONES = [
     "Etc/GMT+12",
@@ -70,12 +71,12 @@ rng = secrets.SystemRandom()
 st.set_page_config(page_title="PingIT", page_icon="💬", layout="wide")
 st.markdown("""<style>
 @import url('https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700;800&display=swap');
-:root{--acc:#2DD4BF;--ink:#04201C;--line:#232B36;--card:#171D26;--mute:#8B98A8}
-html{font-size:16px}
+:root{--acc:#2DD4BF;--ink:#04201C;--line:#232B36;--card:#171D26;--mute:#8B98A8;--bg:#0E1117;--nav:#10151C}
+html{font-size:16px;-webkit-text-size-adjust:100%}
 html,body,.stApp,button,input,textarea{font-family:'Manrope',sans-serif}
-.block-container{max-width:1320px;padding:4rem 2.5rem 9rem !important;overflow:visible !important}
-[data-testid="stAppViewContainer"],[data-testid="stMain"],[data-testid="stMainBlockContainer"]{overflow:visible !important}
-[data-testid="stSidebar"]{background:#10151C;border-right:1px solid var(--line)}
+.block-container{max-width:1380px;padding:3.25rem 2rem 6rem !important;overflow-x:hidden !important}
+[data-testid="stAppViewContainer"],[data-testid="stMain"],[data-testid="stMainBlockContainer"]{overflow-x:hidden !important}
+[data-testid="stSidebar"]{background:var(--nav);border-right:1px solid var(--line)}
 [data-testid="stSidebar"] :is(p,span,label,small){color:#D7DEE7}
 [data-testid="stSidebar"] [data-testid="stVerticalBlock"]{gap:.3rem}
 [data-testid="stSidebar"] .stButton button{justify-content:flex-start;text-align:left;border:0;background:transparent;min-height:40px;border-radius:10px}
@@ -83,8 +84,8 @@ html,body,.stApp,button,input,textarea{font-family:'Manrope',sans-serif}
 [data-testid="stSidebar"] hr{margin:.6rem 0;border-color:var(--line)}
 .stButton button,.stDownloadButton button,.stLinkButton a{border-radius:10px;min-height:42px;font-weight:600}
 button[kind="primary"]{background:var(--acc);color:var(--ink);border:0}
-button[kind="tertiary"]{border:1px solid var(--line)!important;border-radius:10px!important;background:#10151C!important}
-button[kind="tertiary"]:hover{border-color:var(--acc)!important;background:#171D26!important}
+button[kind="tertiary"]{border:1px solid var(--line)!important;border-radius:10px!important;background:var(--nav)!important}
+button[kind="tertiary"]:hover{border-color:var(--acc)!important;background:var(--card)!important}
 [data-testid="stSidebar"] .stButton button[kind="tertiary"]{border:0!important;background:transparent!important}
 [data-testid="stSidebar"] .stButton button[kind="tertiary"]:hover{background:#1A222D!important}
 [data-testid="stSidebar"] button[kind="primary"]{background:#2DD4BF1F;box-shadow:inset 3px 0 0 var(--acc)}
@@ -94,13 +95,14 @@ button[kind="tertiary"]:hover{border-color:var(--acc)!important;background:#171D
 .hero p{opacity:.7;margin:0}
 .brand{font-size:1.4rem;font-weight:800;padding:.2rem .4rem .6rem;color:#fff}
 .brand span{color:var(--acc)}
-.topbar{display:flex;align-items:center;justify-content:space-between;gap:12px;background:#10151C;border:1px solid var(--line);border-radius:14px;padding:12px 18px;margin-top:12px;margin-bottom:14px}
+.topbar{display:flex;align-items:center;justify-content:space-between;gap:12px;background:var(--nav);border:1px solid var(--line);border-radius:14px;padding:12px 18px;margin-top:8px;margin-bottom:12px}
 .ptitle{font-size:1.25rem;font-weight:800;color:#fff;margin:0;line-height:1.3}
 .subhint{font-size:.82rem;color:var(--mute)}
 .rail-head{font-size:.78rem;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:var(--mute);margin-bottom:8px}
-.chat-head{display:flex;align-items:center;justify-content:space-between;gap:12px;background:#10151C;border:1px solid var(--line);border-radius:14px;padding:10px 14px;margin-bottom:10px}
-.av{display:inline-flex;width:38px;height:38px;border-radius:50%;align-items:center;justify-content:center;color:#fff!important;font-weight:700;margin-right:10px;font-size:.95rem}
-.who{display:inline-flex;flex-direction:column;vertical-align:middle;line-height:1.25}
+.chat-head{display:flex;align-items:center;justify-content:space-between;gap:12px;background:var(--nav);border:1px solid var(--line);border-radius:14px;padding:10px 14px;margin-bottom:10px}
+.av{display:inline-flex;width:38px;height:38px;border-radius:50%;align-items:center;justify-content:center;color:#fff!important;font-weight:700;margin-right:10px;font-size:.95rem;flex-shrink:0}
+.who{display:inline-flex;flex-direction:column;vertical-align:middle;line-height:1.25;min-width:0}
+.who b{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .who small{color:var(--mute)}
 .bubble{padding:9px 14px;border-radius:14px 14px 14px 4px;background:var(--card);border:1px solid var(--line);color:#E6EDF3;width:fit-content;max-width:78%;white-space:pre-wrap;overflow-wrap:anywhere;margin:3px 0;font-size:.95rem}
 .me{margin-left:auto;background:#0F5F59;border-color:#13746C;color:#F2FFFD;border-radius:14px 14px 4px 14px}
@@ -108,11 +110,120 @@ button[kind="tertiary"]:hover{border-color:var(--acc)!important;background:#171D
 .quote{border-left:3px solid var(--acc);background:#0000002e;border-radius:8px;padding:5px 9px;margin-bottom:5px;font-size:.85rem}
 .gone{font-style:italic;opacity:.65}
 .react{font-size:1rem;margin-top:2px}
-.badge{display:inline-flex;align-items:center;justify-content:center;min-width:24px;height:24px;padding:0 6px;background:var(--acc);color:var(--ink)!important;border-radius:999px;font-weight:800;font-size:.75rem;line-height:1;flex-shrink:0}
-.peek{font-size:.8rem;color:var(--mute);margin:2px 0 0 48px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.wa-card-meta{display:flex;align-items:center;gap:10px;min-width:0}
-.wa-time{font-size:.76rem;color:var(--mute);white-space:nowrap}
+.badge{display:inline-flex;align-items:center;justify-content:center;min-width:22px;height:22px;padding:0 6px;background:var(--acc);color:var(--ink)!important;border-radius:999px;font-weight:800;font-size:.73rem;line-height:1;flex-shrink:0}
+.peek{font-size:.8rem;color:var(--mute);margin:0 0 0 48px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.wa-time{font-size:.74rem;color:var(--mute);white-space:nowrap}
+iframe{max-width:100% !important}
+
+/* Desktop chat list row polish */
+.chat-row-wrap [data-testid="stVerticalBlockBorderWrapper"]{border-radius:12px;padding:6px 10px;margin-bottom:6px;border-color:var(--line)}
+
+/* Bottom mobile nav — hidden on desktop */
+.mobile-nav{display:none}
+
+/* ---------- Phone UI (<= 768px) ---------- */
+@media (max-width: 768px){
+  html{font-size:15px}
+  .block-container{padding:2.85rem .6rem 5.5rem !important;max-width:100% !important}
+  .hero h1{font-size:1.95rem}
+  .topbar{flex-direction:column;align-items:flex-start;gap:2px;padding:8px 12px;border-radius:12px;margin-top:4px;margin-bottom:8px}
+  .ptitle{font-size:1.1rem}
+  .subhint{font-size:.75rem}
+  .chat-head{padding:8px 10px;border-radius:12px;gap:8px;margin-bottom:6px}
+  .av{width:40px;height:40px;font-size:.95rem;margin-right:8px}
+  .bubble{max-width:90%;padding:8px 12px;font-size:.93rem;border-radius:14px 14px 14px 4px}
+  .me{border-radius:14px 14px 4px 14px}
+
+  /* 3. Dense, borderless WhatsApp-style chat rows on phone */
+  .chat-row-wrap [data-testid="stVerticalBlockBorderWrapper"]{
+    border:0 !important;
+    border-bottom:1px solid #1E2631 !important;
+    border-radius:0 !important;
+    background:transparent !important;
+    padding:4px 2px 6px !important;
+    margin-bottom:0 !important;
+    box-shadow:none !important;
+  }
+  .chat-row-wrap .stButton button{
+    border:0 !important;
+    background:transparent !important;
+    min-height:32px !important;
+    padding:2px 4px !important;
+    justify-content:flex-start !important;
+    text-align:left !important;
+    font-size:.96rem !important;
+    font-weight:700 !important;
+    box-shadow:none !important;
+  }
+  .chat-row-wrap .stButton button[kind="primary"]{
+    color:var(--acc) !important;
+  }
+  .peek{margin:0 0 0 4px;font-size:.82rem;color:#94A3B8}
+
+  .stButton button,.stDownloadButton button,.stLinkButton a{min-height:42px;font-size:.92rem;border-radius:12px}
+  [data-testid="stHorizontalBlock"]{gap:.35rem !important}
+  [data-testid="stImage"] img{max-width:100% !important;height:auto !important}
+  .alert-box{padding:8vh 14px 16px !important}
+  .alert-box h1{font-size:1.75rem !important}
+  .alert-box p{font-size:1rem !important}
+  .alert-timer{font-size:2.2rem !important}
+
+  /* 2. Fixed bottom tab bar on phone */
+  .mobile-nav{
+    display:flex;
+    position:fixed;
+    bottom:0;
+    left:0;
+    right:0;
+    z-index:999;
+    background:rgba(16,21,28,0.97);
+    backdrop-filter:blur(10px);
+    border-top:1px solid var(--line);
+    padding:6px 4px calc(6px + env(safe-area-inset-bottom));
+    justify-content:space-around;
+    align-items:center;
+  }
+  .mobile-nav a{
+    flex:1;
+    display:flex;
+    flex-direction:column;
+    align-items:center;
+    justify-content:center;
+    gap:2px;
+    text-decoration:none;
+    color:var(--mute);
+    font-size:.7rem;
+    font-weight:600;
+    padding:4px 2px;
+    border-radius:10px;
+  }
+  .mobile-nav a.active{
+    color:var(--acc);
+    background:#2DD4BF1A;
+  }
+  .mobile-nav a span.ico{
+    font-size:1.15rem;
+    line-height:1;
+  }
+}
 </style>""", unsafe_allow_html=True)
+
+# Detect viewport width once via query param so Python can choose split-pane vs single-screen
+components.html("""
+<script>
+(function() {
+  const isMobile = window.parent.innerWidth <= 768;
+  const url = new URL(window.parent.location.href);
+  const current = url.searchParams.get('vp');
+  const next = isMobile ? 'm' : 'd';
+  if (current !== next) {
+    url.searchParams.set('vp', next);
+    window.parent.history.replaceState({}, '', url);
+    window.parent.location.reload();
+  }
+})();
+</script>
+""", height=0)
 
 
 # ---------- data: kept in pingit.json, queried through an in-memory database ----------
@@ -171,6 +282,10 @@ def q(sql, *args):
         con.commit()
         save(con)
         return cur.lastrowid
+
+
+def is_mobile():
+    return st.query_params.get("vp", "d") == "m"
 
 
 def get_tz(tz_name=None):
@@ -434,14 +549,14 @@ def start_call(to, kind):
 def besty_button(u):
     f = link(me["id"], u["id"])
     if not f:
-        st.button("⭐ Besty", key=f"b{u['id']}", type="primary", on_click=q,
+        st.button("⭐ Besty", key=f"b{u['id']}", type="primary", on_click=q, width="stretch",
                   args=("INSERT OR IGNORE INTO besties VALUES(?,?,'pending')", me["id"], u["id"]))
     elif f["status"] == "accepted":
-        st.button("Chat", key=f"c{u['id']}", on_click=open_chat, args=(u["id"],))
+        st.button("Chat", key=f"c{u['id']}", on_click=open_chat, args=(u["id"],), width="stretch")
     elif f["a"] == me["id"]:
         st.caption("Request sent")
     else:
-        st.button("Accept besty", key=f"a{u['id']}", type="primary", on_click=q,
+        st.button("Accept besty", key=f"a{u['id']}", type="primary", on_click=q, width="stretch",
                   args=("UPDATE besties SET status='accepted' WHERE a=? AND b=?", u["id"], me["id"]))
 
 
@@ -454,7 +569,7 @@ def login():
         name = st.text_input("Username").strip()
         pw = st.text_input("Password", type="password")
         tz = st.selectbox("Time zone", TIMEZONES, index=TIMEZONES.index("Asia/Kolkata")) if mode == "Create account" else None
-        if not st.form_submit_button(mode, type="primary"):
+        if not st.form_submit_button(mode, type="primary", width="stretch"):
             return
     rows = q("SELECT * FROM users WHERE name=?", name)
     if mode == "Create account":
@@ -515,7 +630,7 @@ def export(other, name):
 @st.dialog("Are you sure?")
 def confirm(text, jobs):
     st.write(text)
-    if st.button("Yes, do it", type="primary"):
+    if st.button("Yes, do it", type="primary", width="stretch"):
         for sql, args in jobs:
             q(sql, *args)
         st.rerun()
@@ -621,11 +736,11 @@ def message_options(other, name):
             "UPDATE messages SET body='',file=NULL,fname=NULL,mime=NULL,gone=1 WHERE id=? AND s=?", mid, me["id"]))
         if m["body"]:
             st.text_input("Edit message", value=m["body"], key=f"ed{mid}")
-            st.button("Save edit", key="se", on_click=edit_msg, args=(mid,))
+            st.button("Save edit", key="se", on_click=edit_msg, args=(mid,), width="stretch")
     others = {u["id"]: u["name"] for u in friends(me["id"]) if u["id"] != other}
     if others:
         st.selectbox("Forward to", list(others), key=f"fw{mid}", format_func=others.get)
-        st.button("↪️ Forward", key="fwd", on_click=forward, args=(mid,))
+        st.button("↪️ Forward", key="fwd", on_click=forward, args=(mid,), width="stretch")
     st.caption(f"Info: sent {clock(m['ts'], me['tz'])}" + (" · edited" if m["edited"] else ""))
 
 
@@ -686,13 +801,18 @@ def pick(uid):
 @st.fragment(run_every=2)
 def chat_list():
     items, _ = chat_items()
+    st.markdown('<div class="chat-row-wrap">', unsafe_allow_html=True)
     for _, _, u, last, cs, unread in items:
         with st.container(border=True):
-            c_av, c_main, c_meta = st.columns([0.75, 5.2, 1.35], vertical_alignment="center")
+            c_av, c_main, c_meta = st.columns([0.85, 4.9, 1.45], vertical_alignment="center")
             c_av.markdown(avatar(u["name"]), unsafe_allow_html=True)
             title = ("📌 " if cs["pin"] else "") + u["name"].replace("_", "\\_") + (" · AI" if u["id"] == ai_id() else "")
-            c_main.button(title, key=f"open{u['id']}", type="primary" if u["id"] == ai_id() else "tertiary",
+            is_selected = (not is_mobile()) and (st.session_state.get("friend") == u["id"])
+            btn_type = "primary" if (is_selected or u["id"] == ai_id()) else "tertiary"
+            c_main.button(title, key=f"open{u['id']}", type=btn_type,
                           on_click=pick, args=(u["id"],), width="stretch")
+            if last:
+                c_main.markdown(f'<div class="peek">{html.escape(snip(last)[:56])}</div>', unsafe_allow_html=True)
             stamp = short_stamp(last["ts"], me["tz"]) if last else ""
             badge_html = f'<span class="badge">{"99+" if unread > 99 else unread}</span>' if unread else ""
             c_meta.markdown(
@@ -700,36 +820,26 @@ def chat_list():
                 f'<span class="wa-time">{html.escape(stamp)}</span>{badge_html}</div>',
                 unsafe_allow_html=True,
             )
-            if last:
-                st.markdown(f'<div class="peek">{html.escape(snip(last)[:72])}</div>', unsafe_allow_html=True)
+    st.markdown('</div>', unsafe_allow_html=True)
     if st.session_state.pop("switch", False):
         st.rerun()
 
 
-def chats(searching=False):
-    items, sets = chat_items()
-    if not items:
-        return st.info("No chats yet. Search for someone, or open Besties and tap Chat.")
-    names = {t[2]["id"]: t[2]["name"] for t in items}
-    if st.session_state.get("friend") not in names:
-        st.session_state.friend = next(iter(names))
+def render_active_chat(other, name, sets, searching=False, show_back=False):
+    if show_back:
+        back, head = st.columns([1.3, 4.7], vertical_alignment="center")
+        back.button("← Chats", key="back_to_chats", on_click=back_to_chats, width="stretch")
+        head.markdown(f'<div class="chat-head" style="margin-bottom:0">{avatar(name)}'
+                      f'<span class="who"><b>{html.escape(name)}</b>'
+                      f'<small>{"AI assistant" if other == ai_id() else "Besty"}</small></span></div>', unsafe_allow_html=True)
+    else:
+        st.markdown(f'<div class="chat-head">{avatar(name)}'
+                    f'<span class="who"><b>{html.escape(name)}</b>'
+                    f'<small>{"AI assistant" if other == ai_id() else "Besty"}</small></span></div>', unsafe_allow_html=True)
 
-    # WhatsApp-style full-screen flow: chat list by default, full-width conversation on click.
-    if not st.session_state.get("chat_open", False):
-        st.markdown('<div class="rail-head">Chats</div>', unsafe_allow_html=True)
-        chat_list()
-        return
-
-    other = st.session_state.friend
-    name = names[other]
-
-    back, head, voice, video, menu = st.columns([1.1, 4.4, 1, 1, 1.1], vertical_alignment="center")
-    back.button("← Chats", key="back_to_chats", on_click=back_to_chats, width="stretch")
-    head.markdown(f'<div class="chat-head" style="margin-bottom:0">{avatar(name)}'
-                  f'<span class="who"><b>{html.escape(name)}</b>'
-                  f'<small>{"AI assistant" if other == ai_id() else "Besty"}</small></span></div>', unsafe_allow_html=True)
-    voice.button("Voice", on_click=start_call, args=(other, "Voice"), width="stretch")
-    video.button("Video", on_click=start_call, args=(other, "Video"), width="stretch")
+    voice, video, menu = st.columns(3, vertical_alignment="center")
+    voice.button("📞 Voice", on_click=start_call, args=(other, "Voice"), width="stretch")
+    video.button("🎥 Video", on_click=start_call, args=(other, "Video"), width="stretch")
     with menu.popover("More", width="stretch"):
         word = st.text_input("Search in this chat", key=f"find{other}")
         if st.button("ℹ️ Contact info", key="mi", width="stretch"):
@@ -766,14 +876,14 @@ def chats(searching=False):
         c1, c2 = st.columns([6, 1], vertical_alignment="center")
         c1.markdown("<small>↩️ Replying to: " + html.escape(((orig[0]["body"] or orig[0]["fname"] or "") if orig else "")[:60])
                     + "</small>", unsafe_allow_html=True)
-        c2.button("✖", key="rx", on_click=st.session_state.pop, args=(f"reply{other}", None))
+        c2.button("✖", key="rx", on_click=st.session_state.pop, args=(f"reply{other}", None), width="stretch")
     if text := st.chat_input(f"Message {name}"):
         send(other, text, reply=st.session_state.pop(f"reply{other}", None))
-    attach, opts, _ = st.columns([1.3, 2, 6])
+    attach, opts = st.columns(2)
     with attach.popover("Attach", width="stretch"):
         with st.form("attach", clear_on_submit=True):
             up = st.file_uploader("Photo, video, audio or file")
-            if st.form_submit_button("Send") and up:
+            if st.form_submit_button("Send", width="stretch") and up:
                 if up.size > MAX_MB * 1024 * 1024:
                     st.error(f"Keep files under {MAX_MB} MB.")
                 else:
@@ -781,7 +891,33 @@ def chats(searching=False):
     with opts.popover("Message options", width="stretch"):
         message_options(other, name)
     with area:
-        thread(other, name, word, height=310 if searching else 390)
+        thread(other, name, word, height=340 if show_back else (320 if searching else 430))
+
+
+def chats(searching=False):
+    items, sets = chat_items()
+    if not items:
+        return st.info("No chats yet. Search for someone, or open Besties and tap Chat.")
+    names = {t[2]["id"]: t[2]["name"] for t in items}
+    if st.session_state.get("friend") not in names:
+        st.session_state.friend = next(iter(names))
+
+    # 1. Split-pane on desktop, single-screen flow on phone
+    if is_mobile():
+        if not st.session_state.get("chat_open", False):
+            st.markdown('<div class="rail-head">Chats</div>', unsafe_allow_html=True)
+            chat_list()
+        else:
+            other = st.session_state.friend
+            render_active_chat(other, names[other], sets, searching=searching, show_back=True)
+    else:
+        left_pane, right_pane = st.columns([1.05, 2.35], gap="medium")
+        with left_pane:
+            st.markdown('<div class="rail-head">Chats</div>', unsafe_allow_html=True)
+            chat_list()
+        with right_pane:
+            other = st.session_state.friend
+            render_active_chat(other, names[other], sets, searching=searching, show_back=False)
 
 
 # ---------- CallIT ----------
@@ -800,7 +936,7 @@ def scene(kind, names):
                         for x in (-1.6, 1.6))
     xr = "vr" if kind == "3D-VR" else "ar"
     return ('<script src="https://aframe.io/releases/1.6.0/aframe.min.js"></script>'
-            f'<div style="height:380px"><a-scene embedded xr-mode-ui="XRMode: {xr}" renderer="alpha: true">'
+            f'<div style="height:340px"><a-scene embedded xr-mode-ui="XRMode: {xr}" renderer="alpha: true">'
             f'{world}{avatars}<a-entity camera look-controls wasd-controls position="0 1.6 0"></a-entity></a-scene></div>')
 
 
@@ -818,28 +954,32 @@ def callit(searching=False):
             if kind != "Video":
                 url += "&videodevice=0"  # audio only
             if kind.startswith("3D"):
-                components.html(scene(kind, [live["caller"], live["callee"]]), height=390)
-            components.iframe(url, height=460 if kind == "Video" else 220)
-            st.link_button("Open call in a new tab (if mic or camera is blocked)", url)
-            st.button("End call", on_click=st.session_state.pop, args=("live", None))
+                components.html(scene(kind, [live["caller"], live["callee"]]), height=350)
+            components.iframe(url, height=380 if kind == "Video" else 210)
+            st.link_button("Open call in a new tab (if mic or camera is blocked)", url, width="stretch")
+            st.button("End call", on_click=st.session_state.pop, args=("live", None), width="stretch")
         buds = {u["id"]: u["name"] for u in friends(me["id"])}
         with st.container(border=True):
             st.markdown('<div class="rail-head">Start a Call</div>', unsafe_allow_html=True)
             if buds:
                 other = st.selectbox("Call a besty", buds, format_func=buds.get)
-                for col, (label, kind) in zip(st.columns(5), [("📞 Voice", "Voice"), ("🎥 Video", "Video"),
-                                              ("🥽 VR", "3D-VR"), ("📱 AR", "3D-AR"), ("🌀 MR", "3D-MR")]):
-                    col.button(label, on_click=start_call, args=(other, kind), width="stretch")
+                r1 = st.columns(2)
+                r1[0].button("📞 Voice", on_click=start_call, args=(other, "Voice"), width="stretch")
+                r1[1].button("🎥 Video", on_click=start_call, args=(other, "Video"), width="stretch")
+                r2 = st.columns(3)
+                r2[0].button("🥽 VR", on_click=start_call, args=(other, "3D-VR"), width="stretch")
+                r2[1].button("📱 AR", on_click=start_call, args=(other, "3D-AR"), width="stretch")
+                r2[2].button("🌀 MR", on_click=start_call, args=(other, "3D-MR"), width="stretch")
             else:
                 st.info("Add a besty to make your first call.")
     with log:
         with st.container(border=True):
             st.markdown('<div class="rail-head">Call history</div>', unsafe_allow_html=True)
             for c in calls:
-                left, right = st.columns([3.2, 1], vertical_alignment="center")
+                left, right = st.columns([3, 1.2], vertical_alignment="center")
                 arrow, who = ("↗️", c["callee"]) if c["s"] == me["id"] else ("↙️", c["caller"])
                 left.caption(f"{arrow} {who} · {c['kind']} · {clock(c['ts'], me['tz'])}")
-                right.button("Join", key=f"j{c['id']}", on_click=go, args=(PAGES[1],), kwargs={"live": c["id"]})
+                right.button("Join", key=f"j{c['id']}", on_click=go, args=(PAGES[1],), kwargs={"live": c["id"]}, width="stretch")
 
 
 @st.fragment(run_every=5)
@@ -848,7 +988,7 @@ def ringing():
             WHERE r=? AND ts>? ORDER BY c.id DESC LIMIT 1""", me["id"], time.time() - 60):
         if st.session_state.get("live") != c["id"]:
             st.warning(f"📞 {c['name']} is calling ({c['kind']})")
-            st.button("Answer", on_click=go, args=(PAGES[1],), kwargs={"live": c["id"]})
+            st.button("Answer", on_click=go, args=(PAGES[1],), kwargs={"live": c["id"]}, width="stretch")
     if st.session_state.pop("jump", False):
         st.rerun()
 
@@ -857,12 +997,12 @@ def ringing():
 def watchit(searching=False):
     composer, stream = st.columns([1.05, 1.95], gap="medium")
     with composer:
-        with st.expander("➕ Create a post or status", expanded=True):
+        with st.expander("➕ Create a post or status", expanded=not is_mobile()):
             with st.form("post", clear_on_submit=True):
                 body = st.text_area("What's happening?", max_chars=1000)
                 up = st.file_uploader("Photo or video", type=["png", "jpg", "jpeg", "gif", "mp4", "webm"])
                 story = st.checkbox("24-hour status (besties only)")
-                if st.form_submit_button("Post", type="primary") and (body or up):
+                if st.form_submit_button("Post", type="primary", width="stretch") and (body or up):
                     if up and up.size > MAX_MB * 1024 * 1024:
                         st.error(f"Keep files under {MAX_MB} MB.")
                     else:
@@ -897,14 +1037,14 @@ def watchit(searching=False):
                         st.text(f"{c['name']}: {c['body']}")
                     with st.form(f"f{pid}", clear_on_submit=True):
                         reply = st.text_input("Add a comment")
-                        if st.form_submit_button("Comment") and reply:
+                        if st.form_submit_button("Comment", width="stretch") and reply:
                             q("INSERT INTO comments(post,uid,body,ts) VALUES(?,?,?,?)", pid, me["id"], reply, time.time())
                             st.rerun()
 
 
 # ---------- besties ----------
 def person(u, prefix=""):
-    left, right = st.columns([3, 1])
+    left, right = st.columns([3, 1.3], vertical_alignment="center")
     left.markdown(avatar(u["name"]) + f"<b>{html.escape(u['name'])}</b>", unsafe_allow_html=True)
     with right:
         besty_button(u)
@@ -918,7 +1058,7 @@ def besties(searching=False):
             st.subheader("Requests")
             for u in asks:
                 person(u)
-                st.button("Decline", key=f"d{u['id']}", on_click=q,
+                st.button("Decline", key=f"d{u['id']}", on_click=q, width="stretch",
                           args=("DELETE FROM besties WHERE a=? AND b=?", u["id"], me["id"]))
             if not asks:
                 st.caption("No new requests.")
@@ -929,7 +1069,7 @@ def besties(searching=False):
                 with st.container(border=True):
                     person(u)
                     if u["id"] != ai_id():
-                        st.button("Remove besty", key=f"x{u['id']}", on_click=q, args=(
+                        st.button("Remove besty", key=f"x{u['id']}", on_click=q, width="stretch", args=(
                             "DELETE FROM besties WHERE (a=? AND b=?) OR (a=? AND b=?)", me["id"], u["id"], u["id"], me["id"]))
 
 
@@ -991,6 +1131,7 @@ if sam and not link(me["id"], sam):
 
 def go_to(p):
     st.session_state.page = p
+    st.query_params["nav"] = p
     if p == PAGES[0]:
         st.session_state.chat_open = False
 
@@ -1003,6 +1144,13 @@ def save_tz():
     q("UPDATE users SET tz=? WHERE id=?", st.session_state.tz_pick, me["id"])
 
 
+# Sync bottom mobile nav clicks via query param
+qp_nav = st.query_params.get("nav")
+if qp_nav in PAGES and qp_nav != st.session_state.get("page"):
+    st.session_state.page = qp_nav
+    if qp_nav == PAGES[0]:
+        st.session_state.chat_open = False
+
 page = st.session_state.get("page")
 if page not in PAGES:
     page = st.session_state.page = PAGES[0]
@@ -1010,7 +1158,8 @@ if page not in PAGES:
 with st.sidebar:
     st.markdown('<div class="brand">Ping<span>IT</span></div>', unsafe_allow_html=True)
     for p in PAGES:
-        st.button(p, key=f"nav{p}", type="primary" if p == page else "tertiary", on_click=go_to, args=(p,), width="stretch")
+        st.button(f"{PAGE_ICONS[p]}  {p}", key=f"nav{p}", type="primary" if p == page else "tertiary",
+                  on_click=go_to, args=(p,), width="stretch")
     st.divider()
     st.caption("ACCOUNT")
     with st.popover(me["name"].replace("_", "\\_"), width="stretch"):
@@ -1052,7 +1201,7 @@ if find:
     # Search results get their own container so their buttons sit above the tabs.
     with st.container(border=True):
         for u in found:
-            left, right = st.columns([3, 1])
+            left, right = st.columns([3, 1.3], vertical_alignment="center")
             left.markdown(f"**{html.escape(u['name'])}**")
             with right:
                 besty_button(u)
@@ -1064,3 +1213,12 @@ if not (find and page == PAGES[3]):
     [chats, callit, watchit, besties][PAGES.index(page)](bool(find))
 else:
     st.caption("Clear the search to see your besties.")
+
+# 2. Fixed bottom tab bar on phone
+vp_val = st.query_params.get("vp", "m" if is_mobile() else "d")
+nav_links = "".join(
+    f'<a href="?vp={vp_val}&nav={p}" target="_self" class="{"active" if p == page else ""}">'
+    f'<span class="ico">{PAGE_ICONS[p]}</span><span>{p}</span></a>'
+    for p in PAGES
+)
+st.markdown(f'<div class="mobile-nav">{nav_links}</div>', unsafe_allow_html=True)
