@@ -115,7 +115,7 @@ TOUR_STEPS = [
         "page": "SyncIT",
         "body": (
             "Use <b>Hubs</b> for WhatsApp-style group chats (rename, add members, leave) and <b>Spaces</b> for "
-            "communities with <b>Announcements</b> plus multiple <b>Sub-groups</b>."
+            "communities with <b>Announcements</b> plus multiple invited <b>Sub-groups</b>."
         ),
         "cta": "Go to SyncIT",
     },
@@ -223,6 +223,7 @@ SCHEMA = {
     "space_members": "space INT, uid INT, UNIQUE(space,uid)",
     "space_announcements": "id INTEGER PRIMARY KEY, space INT, uid INT, body TEXT, ts REAL",
     "space_groups": "id INTEGER PRIMARY KEY, space INT, name TEXT, ts REAL",
+    "space_group_members": "grp INT, uid INT, role TEXT DEFAULT 'member', UNIQUE(grp,uid)",
     "space_group_messages": "id INTEGER PRIMARY KEY, grp INT, uid INT, body TEXT, ts REAL",
     "meta": "key TEXT PRIMARY KEY, value TEXT",
 }
@@ -309,6 +310,7 @@ def history():
         "friendships": q("SELECT a,b,status FROM besties WHERE a=? OR b=?", uid, uid),
         "hubs_joined": q("SELECT h.id,h.name,m.role FROM hubs h JOIN hub_members m ON m.hub=h.id WHERE m.uid=?", uid),
         "spaces_joined": q("SELECT s.id,s.name,s.description FROM spaces s JOIN space_members m ON m.space=s.id WHERE m.uid=?", uid),
+        "space_groups_joined": q("SELECT g.id,g.space,g.name,gm.role FROM space_groups g JOIN space_group_members gm ON gm.grp=g.id WHERE gm.uid=?", uid),
         "messages": q("""SELECT x.name AS sender, y.name AS receiver, body, fname, ts FROM messages m
             JOIN users x ON x.id=m.s JOIN users y ON y.id=m.r WHERE m.s=? OR m.r=? ORDER BY m.id""", uid, uid),
         "calls": q("""SELECT x.name AS caller, y.name AS callee, kind, ts FROM calls c
@@ -430,7 +432,7 @@ PINGIT_KNOWLEDGE = """PingIT complete product reference:
 - ChatIT: DMs, replies, pinning, starring, forwarding, per-chat search, editing/deleting, media cache cleanup, .txt export.
 - CallIT: Voice & Video rooms + history. VR, AR, and MR are locked as Coming soon.
 - WatchIT: Feed + 24-hour Status with privacy (all, selected, exclude), Read receipts toggle, nested comments, and reactions.
-- SyncIT: Hubs (WhatsApp-style group chats with settings, rename, add members, leave) and Spaces (communities with Announcements + multiple Sub-groups).
+- SyncIT: Hubs (WhatsApp-style group chats with settings, rename, add members, leave) and Spaces (communities with Announcements + multiple invited Sub-groups).
 - FriendIT: Incoming requests, friends circle, PingAI auto-linked. Active search hides the directory to avoid duplicate keys.
 - Quota & Rate Limits: PingAI tracks RPD (resets at midnight Pacific Time), RPM (per-minute burst), TPM (tokens per minute), and spend limits separately."""
 
@@ -451,7 +453,7 @@ def canned_reply(text):
     if "status" in words or "receipt" in words or "privacy" in words:
         return "WatchIT statuses support all, selected, or exclude privacy, and App settings lets you toggle Read receipts."
     if "syncit" in words or "hub" in words or "space" in words or "group" in words:
-        return "SyncIT has Hubs (WhatsApp-style groups) and Spaces (communities with Announcements + multiple Sub-groups)."
+        return "SyncIT has Hubs (WhatsApp-style groups) and Spaces (communities with Announcements + multiple invited Sub-groups)."
     if "friendit" in words or "bestie" in words:
         return "FriendIT is where you manage incoming requests, friends, and PingAI."
     if "export" in words or "backup" in words or "download" in words:
@@ -1234,7 +1236,7 @@ def watchit(searching=False):
                             st.rerun()
 
 
-# ---------- SyncIT (Hubs = groups, Spaces = announcements + multiple sub-groups) ----------
+# ---------- SyncIT (Hubs = groups, Spaces = announcements + invited sub-groups) ----------
 def syncit(searching=False):
     mode = st.radio("SyncIT mode", ["Hubs (Groups)", "Spaces (Communities)"], horizontal=True)
     bud_rows = friends(me["id"])
@@ -1298,17 +1300,21 @@ def syncit(searching=False):
                 with st.form("create_space", clear_on_submit=True):
                     sname = st.text_input("Space name")
                     sdesc = st.text_area("Description")
+                    invited_sp = st.multiselect("Add friends to community", list(bud_map), format_func=bud_map.get)
                     if st.form_submit_button("Launch Space", type="primary", width="stretch") and sname.strip():
                         sid = q("INSERT INTO spaces(name,description,owner,ts) VALUES(?,?,?,?)", sname.strip(), sdesc.strip(), me["id"], time.time())
                         q("INSERT OR IGNORE INTO space_members(space,uid) VALUES(?,?)", sid, me["id"])
-                        gid = q("INSERT INTO space_groups(space,name,ts) VALUES(?,?,?)", sid, "General", time.time())
-                        st.session_state.update(active_space=sid, active_space_group=gid)
+                        for uid in invited_sp:
+                            q("INSERT OR IGNORE INTO space_members(space,uid) VALUES(?,?)", sid, uid)
+                        st.session_state["active_space"] = sid
+                        st.session_state.pop("active_space_group", None)
                         st.rerun()
             st.markdown('<div class="rail-head">Spaces</div>', unsafe_allow_html=True)
             for s in q("SELECT * FROM spaces ORDER BY id DESC"):
                 active = st.session_state.get("active_space") == s["id"]
                 if st.button(f"🌐 {s['name']}", key=f"sp_{s['id']}", type="primary" if active else "tertiary", width="stretch"):
                     st.session_state["active_space"] = s["id"]
+                    st.session_state.pop("active_space_group", None)
                     st.rerun()
         with c_right:
             sid = st.session_state.get("active_space")
@@ -1325,6 +1331,20 @@ def syncit(searching=False):
             if h2.button("Leave" if joined else "Join Space", key=f"spj_{sid}", type="tertiary" if joined else "primary", width="stretch"):
                 q("DELETE FROM space_members WHERE space=? AND uid=?" if joined else "INSERT OR IGNORE INTO space_members(space,uid) VALUES(?,?)", sid, me["id"])
                 st.rerun()
+
+            with st.expander(f"👥 Community members ({len(members)})"):
+                st.caption(", ".join(m["name"] for m in members) or "No members yet.")
+                addable_sp = [uid for uid in bud_map if all(m["id"] != uid for m in members)]
+                if (is_owner or joined) and addable_sp:
+                    add_uid = st.selectbox(
+                        "Add friend to Space",
+                        [0, *addable_sp],
+                        format_func=lambda x: "Pick friend" if x == 0 else bud_map[x],
+                        key=f"sp_add_{sid}",
+                    )
+                    if add_uid and st.button("Add to Space", key=f"sp_add_btn_{sid}"):
+                        q("INSERT OR IGNORE INTO space_members(space,uid) VALUES(?,?)", sid, add_uid)
+                        st.rerun()
 
             tab_ann, tab_grp = st.tabs(["📢 Announcements", "👥 Sub-groups"])
             with tab_ann:
@@ -1347,36 +1367,81 @@ def syncit(searching=False):
 
             with tab_grp:
                 groups = q("SELECT * FROM space_groups WHERE space=? ORDER BY id ASC", sid)
+                space_member_map = {m["id"]: m["name"] for m in members}
                 if joined:
                     with st.expander("➕ New sub-group"):
                         with st.form(f"new_sg_{sid}", clear_on_submit=True):
                             gname = st.text_input("Sub-group name")
+                            invited_sg = st.multiselect(
+                                "Add Space members",
+                                [uid for uid in space_member_map if uid != me["id"]],
+                                format_func=space_member_map.get,
+                            )
                             if st.form_submit_button("Create sub-group", width="stretch") and gname.strip():
                                 gid = q("INSERT INTO space_groups(space,name,ts) VALUES(?,?,?)", sid, gname.strip(), time.time())
+                                q("INSERT OR IGNORE INTO space_group_members(grp,uid,role) VALUES(?,?,'admin')", gid, me["id"])
+                                for uid in invited_sg:
+                                    q("INSERT OR IGNORE INTO space_group_members(grp,uid,role) VALUES(?,?,'member')", gid, uid)
                                 st.session_state["active_space_group"] = gid
                                 st.rerun()
                 if not groups:
-                    st.info("No sub-groups in this Space yet.")
+                    st.info("No sub-groups in this Space yet. Create one above to start chatting.")
                     return
                 g_ids = [g["id"] for g in groups]
                 active_gid = st.session_state.get("active_space_group")
                 if active_gid not in g_ids:
                     active_gid = g_ids[0]
-                picked_gid = st.selectbox("Sub-group", g_ids, index=g_ids.index(active_gid), format_func=lambda i: next(g["name"] for g in groups if g["id"] == i), key=f"sg_pick_{sid}")
+                picked_gid = st.selectbox(
+                    "Sub-group",
+                    g_ids,
+                    index=g_ids.index(active_gid),
+                    format_func=lambda i: next(g["name"] for g in groups if g["id"] == i),
+                    key=f"sg_pick_{sid}",
+                )
                 st.session_state["active_space_group"] = picked_gid
-                g_msgs = q("SELECT m.*,u.name FROM space_group_messages m JOIN users u ON u.id=m.uid WHERE m.grp=? ORDER BY m.id ASC LIMIT 80", picked_gid)
+
+                grp_members = q(
+                    "SELECT u.id,u.name,gm.role FROM space_group_members gm JOIN users u ON u.id=gm.uid WHERE gm.grp=?",
+                    picked_gid,
+                )
+                is_grp_member = any(m["id"] == me["id"] for m in grp_members)
+
+                with st.expander(f"👥 Sub-group members ({len(grp_members)})"):
+                    st.caption(", ".join(f"{m['name']} ({m['role']})" for m in grp_members) or "No members yet.")
+                    addable_sg = [uid for uid in space_member_map if all(m["id"] != uid for m in grp_members)]
+                    if joined and (is_owner or is_grp_member) and addable_sg:
+                        add_uid = st.selectbox(
+                            "Add from this Space",
+                            [0, *addable_sg],
+                            format_func=lambda x: "Pick member" if x == 0 else space_member_map[x],
+                            key=f"sg_add_{picked_gid}",
+                        )
+                        if add_uid and st.button("Add to sub-group", key=f"sg_add_btn_{picked_gid}"):
+                            q("INSERT OR IGNORE INTO space_group_members(grp,uid,role) VALUES(?,?,'member')", picked_gid, add_uid)
+                            st.rerun()
+                    if is_grp_member and st.button("Leave sub-group", key=f"sg_leave_{picked_gid}"):
+                        q("DELETE FROM space_group_members WHERE grp=? AND uid=?", picked_gid, me["id"])
+                        st.rerun()
+
+                g_msgs = q(
+                    "SELECT m.*,u.name FROM space_group_messages m JOIN users u ON u.id=m.uid WHERE m.grp=? ORDER BY m.id ASC LIMIT 80",
+                    picked_gid,
+                )
                 with st.container(height=300):
-                    if not g_msgs:
+                    if not is_grp_member:
+                        st.caption("You aren't in this sub-group yet.")
+                    elif not g_msgs:
                         st.caption("No messages in this sub-group yet.")
-                    for m in g_msgs:
-                        cls = "bubble me" if m["uid"] == me["id"] else "bubble"
-                        who = "" if m["uid"] == me["id"] else f"<b>{html.escape(m['name'])}</b><br>"
-                        st.markdown(f'<div class="{cls}">{who}{html.escape(m["body"])}<span class="time">{clock(m["ts"], me["tz"])}</span></div>', unsafe_allow_html=True)
-                if joined and (msg := st.chat_input("Message this sub-group")):
+                    else:
+                        for m in g_msgs:
+                            cls = "bubble me" if m["uid"] == me["id"] else "bubble"
+                            who = "" if m["uid"] == me["id"] else f"<b>{html.escape(m['name'])}</b><br>"
+                            st.markdown(f'<div class="{cls}">{who}{html.escape(m["body"])}<span class="time">{clock(m["ts"], me["tz"])}</span></div>', unsafe_allow_html=True)
+                if is_grp_member and (msg := st.chat_input("Message this sub-group")):
                     q("INSERT INTO space_group_messages(grp,uid,body,ts) VALUES(?,?,?,?)", picked_gid, me["id"], msg, time.time())
                     st.rerun()
                 elif not joined:
-                    st.info("Join this Space to chat in its sub-groups.")
+                    st.info("Join this Space to participate.")
 
 
 # ---------- FriendIT ----------
