@@ -114,8 +114,8 @@ TOUR_STEPS = [
         "focus": "Groups & communities",
         "page": "SyncIT",
         "body": (
-            "Use <b>Hubs</b> for groups (rename, invite/add members, leave, group chat) and <b>Spaces</b> for "
-            "communities (join/leave and publish announcements)."
+            "Use <b>Hubs</b> for WhatsApp-style group chats (rename, add members, leave) and <b>Spaces</b> for "
+            "communities with <b>Announcements</b> plus multiple <b>Sub-groups</b>."
         ),
         "cta": "Go to SyncIT",
     },
@@ -190,7 +190,6 @@ button[kind="tertiary"]:hover{border-color:var(--acc)!important;background:var(-
 .cmt-reply{margin-left:22px;border-left:2px solid var(--acc);background:#121720}
 .cmt-meta{font-size:.78rem;color:var(--mute);margin-bottom:2px}.cmt-meta b{color:#E6EDF3}
 .cmt-body{font-size:.9rem;color:#E6EDF3;white-space:pre-wrap;overflow-wrap:anywhere}
-.cmt-banner{font-size:.82rem;background:#2DD4BF14;border-left:3px solid var(--acc);padding:6px 10px;border-radius:8px;color:#D7DEE7}
 .chat-row-wrap [data-testid="stVerticalBlockBorderWrapper"]{border-radius:12px;padding:6px 10px;margin-bottom:6px;border-color:var(--line)}
 @media (max-width: 768px){
   html{font-size:15px}
@@ -222,7 +221,9 @@ SCHEMA = {
     "hub_messages": "id INTEGER PRIMARY KEY, hub INT, uid INT, body TEXT, ts REAL",
     "spaces": "id INTEGER PRIMARY KEY, name TEXT, description TEXT, owner INT, ts REAL",
     "space_members": "space INT, uid INT, UNIQUE(space,uid)",
-    "space_posts": "id INTEGER PRIMARY KEY, space INT, uid INT, body TEXT, ts REAL",
+    "space_announcements": "id INTEGER PRIMARY KEY, space INT, uid INT, body TEXT, ts REAL",
+    "space_groups": "id INTEGER PRIMARY KEY, space INT, name TEXT, ts REAL",
+    "space_group_messages": "id INTEGER PRIMARY KEY, grp INT, uid INT, body TEXT, ts REAL",
     "meta": "key TEXT PRIMARY KEY, value TEXT",
 }
 SCHEMA_KEY = json.dumps(SCHEMA)
@@ -429,7 +430,7 @@ PINGIT_KNOWLEDGE = """PingIT complete product reference:
 - ChatIT: DMs, replies, pinning, starring, forwarding, per-chat search, editing/deleting, media cache cleanup, .txt export.
 - CallIT: Voice & Video rooms + history. VR, AR, and MR are locked as Coming soon.
 - WatchIT: Feed + 24-hour Status with privacy (all, selected, exclude), Read receipts toggle, nested comments, and reactions.
-- SyncIT: Hubs (groups with settings, rename, add/remove members, group chat) and Spaces (communities with join/leave & posts).
+- SyncIT: Hubs (WhatsApp-style group chats with settings, rename, add members, leave) and Spaces (communities with Announcements + multiple Sub-groups).
 - FriendIT: Incoming requests, friends circle, PingAI auto-linked. Active search hides the directory to avoid duplicate keys.
 - Quota & Rate Limits: PingAI tracks RPD (resets at midnight Pacific Time), RPM (per-minute burst), TPM (tokens per minute), and spend limits separately."""
 
@@ -450,7 +451,7 @@ def canned_reply(text):
     if "status" in words or "receipt" in words or "privacy" in words:
         return "WatchIT statuses support all, selected, or exclude privacy, and App settings lets you toggle Read receipts."
     if "syncit" in words or "hub" in words or "space" in words or "group" in words:
-        return "SyncIT has Hubs (groups with settings & members) and Spaces (communities with posts & members)."
+        return "SyncIT has Hubs (WhatsApp-style groups) and Spaces (communities with Announcements + multiple Sub-groups)."
     if "friendit" in words or "bestie" in words:
         return "FriendIT is where you manage incoming requests, friends, and PingAI."
     if "export" in words or "backup" in words or "download" in words:
@@ -1233,15 +1234,16 @@ def watchit(searching=False):
                             st.rerun()
 
 
-# ---------- SyncIT ----------
+# ---------- SyncIT (Hubs = groups, Spaces = announcements + multiple sub-groups) ----------
 def syncit(searching=False):
     mode = st.radio("SyncIT mode", ["Hubs (Groups)", "Spaces (Communities)"], horizontal=True)
     bud_rows = friends(me["id"])
     bud_map = {u["id"]: u["name"] for u in bud_rows}
+    c_left, c_right = st.columns([1.05, 2.35], gap="medium")
+
     if mode.startswith("Hubs"):
-        c_left, c_right = st.columns([1.1, 2.2], gap="medium")
         with c_left:
-            with st.expander("➕ Create Hub", expanded=True):
+            with st.expander("➕ Create Hub", expanded=False):
                 with st.form("create_hub", clear_on_submit=True):
                     hname = st.text_input("Hub name")
                     picked = st.multiselect("Invite friends", list(bud_map), format_func=bud_map.get)
@@ -1252,18 +1254,22 @@ def syncit(searching=False):
                             q("INSERT OR IGNORE INTO hub_members(hub,uid,role) VALUES(?,?,'member')", hid, uid)
                         st.session_state["active_hub"] = hid
                         st.rerun()
-            hubs = q("SELECT h.* FROM hubs h JOIN hub_members m ON m.hub=h.id WHERE m.uid=? ORDER BY h.id DESC", me["id"])
-            for h in hubs:
-                if st.button(f"👥 {h['name']}", key=f"hub_{h['id']}", width="stretch"):
+            st.markdown('<div class="rail-head">Your Hubs</div>', unsafe_allow_html=True)
+            for h in q("SELECT h.* FROM hubs h JOIN hub_members m ON m.hub=h.id WHERE m.uid=? ORDER BY h.id DESC", me["id"]):
+                active = st.session_state.get("active_hub") == h["id"]
+                if st.button(f"👥 {h['name']}", key=f"hub_{h['id']}", type="primary" if active else "tertiary", width="stretch"):
                     st.session_state["active_hub"] = h["id"]
+                    st.rerun()
         with c_right:
             hid = st.session_state.get("active_hub")
             h_rows = q("SELECT * FROM hubs WHERE id=?", hid) if hid else []
             if not h_rows:
-                st.info("Create or select a Hub.")
+                st.markdown('<div class="empty-chat"><div class="ptitle">Click a Hub to start chatting</div></div>', unsafe_allow_html=True)
                 return
             hub = h_rows[0]
-            st.subheader(f"Hub: {hub['name']}")
+            members = q("SELECT u.id,u.name,m.role FROM hub_members m JOIN users u ON u.id=m.uid WHERE m.hub=?", hid)
+            is_member = any(m["id"] == me["id"] for m in members)
+            st.markdown(f'<div class="chat-head"><span class="who"><b>{html.escape(hub["name"])}</b><small>Hub · {len(members)} members</small></span></div>', unsafe_allow_html=True)
             with st.expander("⚙️ Group settings"):
                 new_name = st.text_input("Rename Hub", value=hub["name"], key=f"hrename_{hid}")
                 if st.button("Save Hub name", key=f"hsave_{hid}") and new_name.strip():
@@ -1273,56 +1279,104 @@ def syncit(searching=False):
                 if add_uid and st.button("Add to Hub", key=f"haddbtn_{hid}"):
                     q("INSERT OR IGNORE INTO hub_members(hub,uid,role) VALUES(?,?,'member')", hid, add_uid)
                     st.rerun()
-                members = q("SELECT u.id,u.name,m.role FROM hub_members m JOIN users u ON u.id=m.uid WHERE m.hub=?", hid)
                 st.caption("Members: " + ", ".join(f"{m['name']} ({m['role']})" for m in members))
-                if st.button("Leave Hub", key=f"hleave_{hid}"):
+                if is_member and st.button("Leave Hub", key=f"hleave_{hid}"):
                     q("DELETE FROM hub_members WHERE hub=? AND uid=?", hid, me["id"])
                     st.rerun()
-            for m in q("SELECT m.*,u.name FROM hub_messages m JOIN users u ON u.id=m.uid WHERE m.hub=? ORDER BY m.id DESC LIMIT 40", hid):
-                st.markdown(f"**{html.escape(m['name'])}** · {clock(m['ts'], me['tz'])}: {html.escape(m['body'])}")
-            if msg := st.chat_input(f"Message {hub['name']}"):
+            rows = q("SELECT m.*,u.name FROM hub_messages m JOIN users u ON u.id=m.uid WHERE m.hub=? ORDER BY m.id ASC LIMIT 80", hid)
+            with st.container(height=360):
+                for m in rows:
+                    cls = "bubble me" if m["uid"] == me["id"] else "bubble"
+                    who = "" if m["uid"] == me["id"] else f"<b>{html.escape(m['name'])}</b><br>"
+                    st.markdown(f'<div class="{cls}">{who}{html.escape(m["body"])}<span class="time">{clock(m["ts"], me["tz"])}</span></div>', unsafe_allow_html=True)
+            if is_member and (msg := st.chat_input(f"Message {hub['name']}")):
                 q("INSERT INTO hub_messages(hub,uid,body,ts) VALUES(?,?,?,?)", hid, me["id"], msg, time.time())
                 st.rerun()
     else:
-        c_left, c_right = st.columns([1.1, 2.2], gap="medium")
         with c_left:
-            with st.expander("➕ Create Space", expanded=True):
+            with st.expander("➕ Create Space", expanded=False):
                 with st.form("create_space", clear_on_submit=True):
                     sname = st.text_input("Space name")
                     sdesc = st.text_area("Description")
                     if st.form_submit_button("Launch Space", type="primary", width="stretch") and sname.strip():
                         sid = q("INSERT INTO spaces(name,description,owner,ts) VALUES(?,?,?,?)", sname.strip(), sdesc.strip(), me["id"], time.time())
                         q("INSERT OR IGNORE INTO space_members(space,uid) VALUES(?,?)", sid, me["id"])
-                        st.session_state["active_space"] = sid
+                        gid = q("INSERT INTO space_groups(space,name,ts) VALUES(?,?,?)", sid, "General", time.time())
+                        st.session_state.update(active_space=sid, active_space_group=gid)
                         st.rerun()
+            st.markdown('<div class="rail-head">Spaces</div>', unsafe_allow_html=True)
             for s in q("SELECT * FROM spaces ORDER BY id DESC"):
-                if st.button(f"🌐 {s['name']}", key=f"sp_{s['id']}", width="stretch"):
+                active = st.session_state.get("active_space") == s["id"]
+                if st.button(f"🌐 {s['name']}", key=f"sp_{s['id']}", type="primary" if active else "tertiary", width="stretch"):
                     st.session_state["active_space"] = s["id"]
+                    st.rerun()
         with c_right:
             sid = st.session_state.get("active_space")
             s_rows = q("SELECT * FROM spaces WHERE id=?", sid) if sid else []
             if not s_rows:
-                st.info("Create or select a Space.")
+                st.markdown('<div class="empty-chat"><div class="ptitle">Click a Space to open its community</div></div>', unsafe_allow_html=True)
                 return
             sp = s_rows[0]
-            joined = bool(q("SELECT 1 FROM space_members WHERE space=? AND uid=?", sid, me["id"]))
-            st.subheader(f"Space: {sp['name']}")
-            st.caption(sp["description"] or "Community space")
-            if st.button("Leave Space" if joined else "Join Space", key=f"spj_{sid}"):
-                if joined:
-                    q("DELETE FROM space_members WHERE space=? AND uid=?", sid, me["id"])
-                else:
-                    q("INSERT OR IGNORE INTO space_members(space,uid) VALUES(?,?)", sid, me["id"])
+            members = q("SELECT u.id,u.name FROM space_members m JOIN users u ON u.id=m.uid WHERE m.space=?", sid)
+            joined = any(m["id"] == me["id"] for m in members)
+            is_owner = sp["owner"] == me["id"]
+            h1, h2 = st.columns([4.4, 1.3], vertical_alignment="center")
+            h1.markdown(f'<div class="chat-head" style="margin-bottom:0"><span class="who"><b>{html.escape(sp["name"])}</b><small>{html.escape(sp["description"] or "Community")} · {len(members)} members</small></span></div>', unsafe_allow_html=True)
+            if h2.button("Leave" if joined else "Join Space", key=f"spj_{sid}", type="tertiary" if joined else "primary", width="stretch"):
+                q("DELETE FROM space_members WHERE space=? AND uid=?" if joined else "INSERT OR IGNORE INTO space_members(space,uid) VALUES(?,?)", sid, me["id"])
                 st.rerun()
-            if joined:
-                with st.form(f"sp_post_{sid}", clear_on_submit=True):
-                    body = st.text_area("Share an announcement")
-                    if st.form_submit_button("Publish", width="stretch") and body.strip():
-                        q("INSERT INTO space_posts(space,uid,body,ts) VALUES(?,?,?,?)", sid, me["id"], body.strip(), time.time())
-                        st.rerun()
-            for p in q("SELECT p.*,u.name FROM space_posts p JOIN users u ON u.id=p.uid WHERE p.space=? ORDER BY p.id DESC", sid):
-                st.markdown(f"**{html.escape(p['name'])}** · {clock(p['ts'], me['tz'])}")
-                st.text(p["body"])
+
+            tab_ann, tab_grp = st.tabs(["📢 Announcements", "👥 Sub-groups"])
+            with tab_ann:
+                anns = q("SELECT a.*,u.name FROM space_announcements a JOIN users u ON u.id=a.uid WHERE a.space=? ORDER BY a.id DESC LIMIT 40", sid)
+                with st.container(height=320):
+                    if not anns:
+                        st.caption("No announcements yet.")
+                    for a in anns:
+                        with st.container(border=True):
+                            st.markdown(f"**📢 {html.escape(a['name'])}** · {clock(a['ts'], me['tz'])}")
+                            st.write(a["body"])
+                if is_owner:
+                    with st.form(f"sp_ann_{sid}", clear_on_submit=True):
+                        body = st.text_area("Post an announcement to everyone in this Space")
+                        if st.form_submit_button("Broadcast announcement", type="primary", width="stretch") and body.strip():
+                            q("INSERT INTO space_announcements(space,uid,body,ts) VALUES(?,?,?,?)", sid, me["id"], body.strip(), time.time())
+                            st.rerun()
+                else:
+                    st.caption("Only the Space owner can post announcements.")
+
+            with tab_grp:
+                groups = q("SELECT * FROM space_groups WHERE space=? ORDER BY id ASC", sid)
+                if joined:
+                    with st.expander("➕ New sub-group"):
+                        with st.form(f"new_sg_{sid}", clear_on_submit=True):
+                            gname = st.text_input("Sub-group name")
+                            if st.form_submit_button("Create sub-group", width="stretch") and gname.strip():
+                                gid = q("INSERT INTO space_groups(space,name,ts) VALUES(?,?,?)", sid, gname.strip(), time.time())
+                                st.session_state["active_space_group"] = gid
+                                st.rerun()
+                if not groups:
+                    st.info("No sub-groups in this Space yet.")
+                    return
+                g_ids = [g["id"] for g in groups]
+                active_gid = st.session_state.get("active_space_group")
+                if active_gid not in g_ids:
+                    active_gid = g_ids[0]
+                picked_gid = st.selectbox("Sub-group", g_ids, index=g_ids.index(active_gid), format_func=lambda i: next(g["name"] for g in groups if g["id"] == i), key=f"sg_pick_{sid}")
+                st.session_state["active_space_group"] = picked_gid
+                g_msgs = q("SELECT m.*,u.name FROM space_group_messages m JOIN users u ON u.id=m.uid WHERE m.grp=? ORDER BY m.id ASC LIMIT 80", picked_gid)
+                with st.container(height=300):
+                    if not g_msgs:
+                        st.caption("No messages in this sub-group yet.")
+                    for m in g_msgs:
+                        cls = "bubble me" if m["uid"] == me["id"] else "bubble"
+                        who = "" if m["uid"] == me["id"] else f"<b>{html.escape(m['name'])}</b><br>"
+                        st.markdown(f'<div class="{cls}">{who}{html.escape(m["body"])}<span class="time">{clock(m["ts"], me["tz"])}</span></div>', unsafe_allow_html=True)
+                if joined and (msg := st.chat_input("Message this sub-group")):
+                    q("INSERT INTO space_group_messages(grp,uid,body,ts) VALUES(?,?,?,?)", picked_gid, me["id"], msg, time.time())
+                    st.rerun()
+                elif not joined:
+                    st.info("Join this Space to chat in its sub-groups.")
 
 
 # ---------- FriendIT ----------
