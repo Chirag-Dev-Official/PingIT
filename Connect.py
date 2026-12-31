@@ -37,6 +37,7 @@ for old in ("connectit.json", "chatit.json"):
 MAX_MB = 10
 MIN_PW = 7
 AI_SESSION_CAP = 20  # guards free-tier / low-quota keys per session
+AI_QUOTA_WINDOW_SEC = 86400  # default 24h reset window if quota is hit
 PAGES = ["ChatIT", "CallIT", "WatchIT", "SyncIT", "FriendIT"]
 PAGE_ICONS = {"ChatIT": "💬", "CallIT": "📞", "WatchIT": "📰", "SyncIT": "🛰️", "FriendIT": "⭐"}
 CEO_USERNAME = "Akshaj_Ceo_Official"
@@ -447,11 +448,62 @@ def has_sdk():
         return False
 
 
+def quota_seconds_left():
+    row = q("SELECT value FROM meta WHERE key='ai_quota_reset'")
+    if not row:
+        return 0
+    try:
+        return max(0, int(float(row[0]["value"]) - time.time()))
+    except Exception:
+        return 0
+
+
+def set_quota_reset(seconds=AI_QUOTA_WINDOW_SEC):
+    q("INSERT OR REPLACE INTO meta(key,value) VALUES('ai_quota_reset',?)", str(time.time() + max(1, int(seconds))))
+
+
+def format_hms(sec):
+    h, rem = divmod(max(0, int(sec)), 3600)
+    m, s = divmod(rem, 60)
+    return f"{h:02d} hrs {m:02d} min {s:02d} sec"
+
+
+def build_ai_handoff(ai):
+    """Compact PingAI-only transcript ready to export/paste into Gemini or ChatGPT."""
+    lines = [
+        "PingAI Mini Export (continue this conversation in Gemini or ChatGPT):",
+        "",
+    ]
+    for m in msgs(ai)[-15:]:
+        if m["gone"]:
+            continue
+        who = "PingAI" if m["s"] == ai else "Me"
+        lines.append(f"{who}: {snip(m)}")
+    return "\n".join(lines)
+
+
+def quota_exhausted_message(seconds_left):
+    return (
+        f"Sorry, my AI prompt quota is officially finished for now. "
+        f"In {format_hms(seconds_left)}, I will be available again. "
+        f"For now, you can export this chat to Gemini and export this chat to ChatGPT below."
+    )
+
+
 def ai_reply(ai, text, up=None):
+    left = quota_seconds_left()
+    if left > 0:
+        st.session_state["ai_quota_hit"] = True
+        return quota_exhausted_message(left)
+
     used = st.session_state.get("ai_prompts_used", 0)
     if used >= AI_SESSION_CAP:
-        return f"Session AI cap ({AI_SESSION_CAP} prompts) reached to protect free-tier quota. " + canned_reply(text)
+        set_quota_reset(AI_QUOTA_WINDOW_SEC)
+        st.session_state["ai_quota_hit"] = True
+        return quota_exhausted_message(quota_seconds_left())
+
     st.session_state["ai_prompts_used"] = used + 1
+    st.session_state["ai_quota_hit"] = False
     key = api_key()
     if not key or not has_sdk():
         return canned_reply(text)
@@ -482,7 +534,13 @@ def ai_reply(ai, text, up=None):
             config=types.GenerateContentConfig(system_instruction=AI_PROMPT, max_output_tokens=2000))
         return (resp.text or "").strip() or "…"
     except Exception as e:
-        return f"Fallback reply (AI quota/error: {type(e).__name__}). " + canned_reply(text)
+        code = getattr(e, "code", None)
+        err_low = str(e).lower()
+        if code == 429 or "quota" in err_low or "resource_exhausted" in err_low:
+            set_quota_reset(AI_QUOTA_WINDOW_SEC)
+            st.session_state["ai_quota_hit"] = True
+            return quota_exhausted_message(quota_seconds_left())
+        return f"Fallback reply (AI error: {type(e).__name__}). " + canned_reply(text)
 
 
 def send(to, body, up=None, reply=None):
@@ -734,6 +792,21 @@ def chat_list():
         st.rerun()
 
 
+@st.fragment(run_every=1)
+def pingai_quota_handoff(ai):
+    left = quota_seconds_left()
+    if left <= 0 and not st.session_state.get("ai_quota_hit"):
+        return
+    handoff = build_ai_handoff(ai)
+    st.info(f"⏳ PingAI quota reset in **{format_hms(left)}** — export your mini PingAI chat:")
+    c_g, c_c, c_dl = st.columns(3)
+    c_g.link_button("↗️ Export to Gemini", "https://gemini.google.com/app", width="stretch")
+    c_c.link_button("↗️ Export to ChatGPT", "https://chatgpt.com/", width="stretch")
+    c_dl.download_button("📥 Mini chat (.txt)", handoff, "pingai_mini_export.txt", "text/plain", width="stretch")
+    with st.expander("Copy mini PingAI chat"):
+        st.code(handoff, language=None)
+
+
 def render_active_chat(other, name, sets, searching=False, show_back=False):
     if show_back:
         back, head = st.columns([1.3, 4.7], vertical_alignment="center")
@@ -750,6 +823,8 @@ def render_active_chat(other, name, sets, searching=False, show_back=False):
         st.button("📌 Unpin" if pinned else "📌 Pin", key="mp", on_click=q, width="stretch", args=(
             "INSERT INTO chatset(uid,peer,pin) VALUES(?,?,1) ON CONFLICT(uid,peer) DO UPDATE SET pin=1-pin", me["id"], other))
         st.download_button("📤 Export chat", export(other, name), f"chat_{name}.txt", width="stretch")
+    if other == ai_id():
+        pingai_quota_handoff(other)
     rid = st.session_state.get(f"reply{other}")
     if rid:
         orig = q("SELECT body,fname FROM messages WHERE id=?", rid)
@@ -767,7 +842,6 @@ def render_active_chat(other, name, sets, searching=False, show_back=False):
                     st.error(f"Keep files under {MAX_MB} MB.")
                 else:
                     send(other, "", up)
-    # Single chat box (fixes duplicate container bug in phone layout)
     thread(other, name, word, height=350 if show_back else (320 if searching else 430))
 
 
@@ -818,6 +892,8 @@ def callit(searching=False):
                 r2 = st.columns(3)
                 for col, ico, label in zip(r2, ("🥽", "📱", "🌀"), ("VR", "AR", "MR")):
                     col.markdown(f'<div class="coming-soon" aria-disabled="true"><b>{ico} {label}</b><span>Coming soon</span></div>', unsafe_allow_html=True)
+            else:
+                st.info("Add a friend to make your first call.")
     with log:
         with st.container(border=True):
             st.markdown('<div class="rail-head">Call history</div>', unsafe_allow_html=True)
