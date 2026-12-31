@@ -173,6 +173,7 @@ button[kind="tertiary"]:hover{border-color:var(--acc)!important;background:var(-
 .tour-body{font-size:.9rem;color:#D7DEE7;line-height:1.45}
 .rail-head{font-size:.78rem;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:var(--mute);margin-bottom:8px}
 .chat-head{display:flex;align-items:center;justify-content:space-between;gap:12px;background:var(--nav);border:1px solid var(--line);border-radius:14px;padding:10px 14px;margin-bottom:10px}
+.empty-chat{display:flex;align-items:center;justify-content:center;flex-direction:column;text-align:center;min-height:420px;background:var(--nav);border:1px dashed var(--line);border-radius:14px;padding:24px}
 .av{display:inline-flex;width:38px;height:38px;border-radius:50%;align-items:center;justify-content:center;color:#fff!important;font-weight:700;margin-right:10px;font-size:.95rem;flex-shrink:0}
 .who{display:inline-flex;flex-direction:column;vertical-align:middle;line-height:1.25;min-width:0}
 .who b{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.who small{color:var(--mute)}
@@ -660,6 +661,7 @@ def open_chat(friend_id):
 
 def back_to_chats():
     st.session_state.chat_open = False
+    st.session_state.pop("friend", None)
 
 
 def start_call(to, kind):
@@ -712,6 +714,8 @@ def login():
     else:
         return st.error("Wrong username or password.")
     st.session_state.uid = uid
+    st.session_state.pop("friend", None)
+    st.session_state.chat_open = False
     if is_signup:
         st.session_state.tour_step = 0
     st.rerun()
@@ -732,6 +736,7 @@ def apply_tour_step(step_idx):
         st.session_state.page = step["page"]
         if step["page"] == "ChatIT":
             st.session_state.chat_open = False
+            st.session_state.pop("friend", None)
         if step["page"] == "FriendIT":
             st.session_state.global_search = ""
 
@@ -965,7 +970,7 @@ def chat_list():
             c_av, c_main, c_meta = st.columns([0.85, 4.9, 1.45], vertical_alignment="center")
             c_av.markdown(avatar(u["name"]), unsafe_allow_html=True)
             title = ("📌 " if cs["pin"] else "") + u["name"].replace("_", "\\_") + (" · AI" if u["id"] == ai_id() else "")
-            btn_type = "primary" if ((not is_mobile() and st.session_state.get("friend") == u["id"]) or u["id"] == ai_id()) else "tertiary"
+            btn_type = "primary" if (not is_mobile() and st.session_state.get("friend") == u["id"]) else "tertiary"
             c_main.button(title, key=f"open{u['id']}", type=btn_type, on_click=pick, args=(u["id"],), width="stretch")
             if last:
                 c_main.markdown(f'<div class="peek">{html.escape(snip(last)[:56])}</div>', unsafe_allow_html=True)
@@ -1055,13 +1060,12 @@ def chats(searching=False):
     if not items:
         return st.info("No chats yet. Search or open FriendIT.")
     names = {t[2]["id"]: t[2]["name"] for t in items}
-    if st.session_state.get("friend") not in names:
-        st.session_state.friend = next(iter(names))
+    active = st.session_state.get("friend")
     if is_mobile() and not st.session_state.get("chat_open", False):
         st.markdown('<div class="rail-head">Chats</div>', unsafe_allow_html=True)
         chat_list()
     elif is_mobile():
-        other = st.session_state.friend
+        other = active if active in names else next(iter(names))
         render_active_chat(other, names[other], sets, searching=searching, show_back=True)
     else:
         left_pane, right_pane = st.columns([1.05, 2.35], gap="medium")
@@ -1069,8 +1073,14 @@ def chats(searching=False):
             st.markdown('<div class="rail-head">Chats</div>', unsafe_allow_html=True)
             chat_list()
         with right_pane:
-            other = st.session_state.friend
-            render_active_chat(other, names[other], sets, searching=searching, show_back=False)
+            if active in names:
+                render_active_chat(active, names[active], sets, searching=searching, show_back=False)
+            else:
+                st.markdown(
+                    '<div class="empty-chat"><div class="ptitle">Click a chat and start pinging</div>'
+                    '<div class="subhint">Select PingAI or any friend on the left to open the conversation.</div></div>',
+                    unsafe_allow_html=True,
+                )
 
 
 # ---------- CallIT ----------
@@ -1391,8 +1401,13 @@ if page not in PAGES:
 with st.sidebar:
     st.markdown('<div class="brand">Ping<span>IT</span></div>', unsafe_allow_html=True)
     for p in PAGES:
-        st.button(f"{PAGE_ICONS[p]}  {p}", key=f"nav{p}", type="primary" if p == page else "tertiary",
-                  on_click=lambda target=p: st.session_state.update(page=target, chat_open=False), width="stretch")
+        st.button(
+            f"{PAGE_ICONS[p]}  {p}",
+            key=f"nav{p}",
+            type="primary" if p == page else "tertiary",
+            on_click=lambda target=p: st.session_state.update(page=target, chat_open=False, friend=None),
+            width="stretch",
+        )
     st.divider()
     st.caption("ACCOUNT")
     with st.popover(me["name"].replace("_", "\\_"), width="stretch"):
@@ -1420,6 +1435,7 @@ with st.sidebar:
             if phone_ui != is_mobile():
                 q("UPDATE users SET view_mode=? WHERE id=?", "mobile" if phone_ui else "desktop", me["id"])
                 st.session_state.chat_open = False
+                st.session_state.pop("friend", None)
                 st.rerun()
             st.text_input("Optional Gemini key (session only)", type="password", key="user_gemini_key")
             st.caption(f"AI prompts used this session: {st.session_state.get('ai_prompts_used', 0)}/{AI_SESSION_CAP}")
