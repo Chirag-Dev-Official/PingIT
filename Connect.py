@@ -4,7 +4,7 @@ Run:  pip install -r requirements.txt
 To make PingAI a real AI (Google Gemini): pip install google-genai, then put GEMINI_API_KEY=your-key in a file named .env next to PING.py.
 """
 import base64, hashlib, html, importlib.util, json, os, re, secrets, sqlite3, threading, time
-from datetime import datetime
+from datetime import datetime, timedelta
 from urllib.parse import quote
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 import streamlit as st
@@ -36,8 +36,10 @@ for old in ("connectit.json", "chatit.json"):
 
 MAX_MB = 10
 MIN_PW = 7
-AI_SESSION_CAP = 20  # guards free-tier / low-quota keys per session
-AI_QUOTA_WINDOW_SEC = 86400  # default 24h reset window if quota is hit
+AI_SESSION_CAP = 20  # local session guard; does NOT trigger a 24h API ban by itself
+RPM_COOLDOWN_SEC = 65
+TPM_COOLDOWN_SEC = 65
+SPEND_COOLDOWN_SEC = 600  # rolling 10-minute spend window fallback
 PAGES = ["ChatIT", "CallIT", "WatchIT", "SyncIT", "FriendIT"]
 PAGE_ICONS = {"ChatIT": "💬", "CallIT": "📞", "WatchIT": "📰", "SyncIT": "🛰️", "FriendIT": "⭐"}
 CEO_USERNAME = "Akshaj_Ceo_Official"
@@ -45,60 +47,87 @@ COMMENT_EMOJIS = ["👍", "❤️", "😂", "😮", "😢"]
 
 TOUR_STEPS = [
     {
-        "title": "Profile & App Settings",
-        "focus": "Primary spotlight",
+        "title": "Profile & Status Privacy",
+        "focus": "Account · Profile settings",
         "page": None,
         "body": (
-            "Open <b>ACCOUNT</b> in the sidebar to edit <b>Profile settings</b> (about text, token, time zone, "
-            "status privacy) and <b>App settings</b> (sound, read receipts, phone layout, full JSON backup)."
+            "Open <b>ACCOUNT</b> in the sidebar and go to <b>Profile settings</b> to edit your <b>About</b> note, "
+            "copy your <b>connection token</b>, pick your <b>Time zone</b>, and set <b>Status privacy</b> "
+            "(<i>all</i>, <i>selected</i>, or <i>exclude</i> friends)."
+        ),
+        "cta": "Open Account popover",
+    },
+    {
+        "title": "App Settings & Full Backup",
+        "focus": "Account · App settings",
+        "page": None,
+        "body": (
+            "Under <b>App settings</b>, toggle <b>Message sound</b>, <b>Read receipts</b> (hides your status view "
+            "receipts when off), and <b>Phone layout</b> (sidebar-only, no bottom bar). You can also track your "
+            "session AI cap and <b>Download full history</b> (profile, FriendIT, SyncIT, chats, calls, statuses, views, comments)."
         ),
         "cta": "Open Account popover",
     },
     {
         "title": "Search & Lookup Rules",
-        "focus": "Primary spotlight",
+        "focus": "Global discovery",
         "page": None,
         "body": (
-            "Use the search bar above the workspace to locate users by <b>username</b> or <b>exact token</b>. "
-            "On <b>FriendIT</b>, active searches temporarily hide the directory to prevent duplicate keys."
+            "Search above the workspace by <b>exact token</b> or partial <b>username</b>. On <b>FriendIT</b>, "
+            "an active search temporarily hides the directory to avoid duplicate button keys."
         ),
         "cta": "Focus Search bar",
     },
     {
         "title": "FriendIT Directory",
-        "focus": "Primary spotlight",
+        "focus": "Connections",
         "page": "FriendIT",
         "body": (
-            "Accept or decline incoming requests and manage your friends. <b>PingAI</b> stays linked by default."
+            "Accept or decline incoming <b>Requests</b> and manage <b>Your friends</b>. <b>PingAI</b> stays "
+            "connected by default so you always have a chat ready."
         ),
         "cta": "Go to FriendIT",
     },
     {
-        "title": "ChatIT Controls",
-        "focus": "Feature walkthrough",
+        "title": "ChatIT & PingAI Quota Handoff",
+        "focus": "Messaging & AI",
         "page": "ChatIT",
         "body": (
-            "Message friends or <b>PingAI</b>, reply, pin, star, forward, export transcripts, and clear media cache."
+            "Send texts, replies, and attachments (up to <b>10 MB</b>), pin/star/forward/edit/delete messages, "
+            "clean media cache, and export transcripts. If <b>PingAI</b> hits <b>RPD</b>, a countdown to midnight "
+            "Pacific appears with a <b>mini chat export</b> for Gemini or ChatGPT."
         ),
         "cta": "Go to ChatIT",
     },
     {
-        "title": "WatchIT Posts & Status Privacy",
-        "focus": "Feature walkthrough",
+        "title": "WatchIT Threads & Receipts",
+        "focus": "Feed & 24h Status",
         "page": "WatchIT",
         "body": (
-            "Post to <b>Feed</b> or 24-hour <b>Status</b> with privacy rules and read-receipt controls, plus nested comments."
+            "Switch between <b>Feed</b> and 24-hour <b>Status</b>. Statuses respect your privacy list, record "
+            "viewer receipts only when enabled, and <b>Comments</b> stay open after you post or reply."
         ),
         "cta": "Go to WatchIT",
     },
     {
-        "title": "SyncIT & CallIT",
-        "focus": "Feature walkthrough",
+        "title": "SyncIT: Hubs & Spaces",
+        "focus": "Groups & communities",
         "page": "SyncIT",
         "body": (
-            "Use <b>SyncIT</b> for <b>Hubs</b> (groups) and <b>Spaces</b> (communities), and <b>CallIT</b> for Voice/Video calls."
+            "Use <b>Hubs</b> for groups (rename, invite/add members, leave, group chat) and <b>Spaces</b> for "
+            "communities (join/leave and publish announcements)."
         ),
         "cta": "Go to SyncIT",
+    },
+    {
+        "title": "CallIT & Upcoming XR",
+        "focus": "Calls & roadmap",
+        "page": "CallIT",
+        "body": (
+            "Start <b>Voice</b> or <b>Video</b> calls with friends, answer incoming rings, and check call history. "
+            "<b>VR</b>, <b>AR</b>, and <b>MR</b> stay locked as <b>Coming soon</b>."
+        ),
+        "cta": "Go to CallIT",
     },
 ]
 
@@ -160,11 +189,7 @@ button[kind="tertiary"]:hover{border-color:var(--acc)!important;background:var(-
 .cmt-reply{margin-left:22px;border-left:2px solid var(--acc);background:#121720}
 .cmt-meta{font-size:.78rem;color:var(--mute);margin-bottom:2px}.cmt-meta b{color:#E6EDF3}
 .cmt-body{font-size:.9rem;color:#E6EDF3;white-space:pre-wrap;overflow-wrap:anywhere}
-.cmt-chips{display:flex;flex-wrap:wrap;gap:4px;margin-top:6px}
-.cmt-chip{font-size:.76rem;background:#202936;border:1px solid #2F3A4B;border-radius:999px;padding:1px 7px;color:#E6EDF3}
-.cmt-chip.mine{border-color:var(--acc);background:#2DD4BF1A;color:#CFFAF3}
 .cmt-banner{font-size:.82rem;background:#2DD4BF14;border-left:3px solid var(--acc);padding:6px 10px;border-radius:8px;color:#D7DEE7}
-.cmt-actions .stButton button,.cmt-actions [data-testid="stPopover"]>button{min-height:28px!important;height:28px!important;padding:0 10px!important;font-size:.78rem!important;border-radius:999px!important;background:transparent!important;border:1px solid transparent!important;color:var(--mute)!important;box-shadow:none!important}
 .chat-row-wrap [data-testid="stVerticalBlockBorderWrapper"]{border-radius:12px;padding:6px 10px;margin-bottom:6px;border-color:var(--line)}
 @media (max-width: 768px){
   html{font-size:15px}
@@ -276,7 +301,6 @@ def short_stamp(ts, tz_name=None):
 
 
 def history():
-    """Full personal PingIT export across chats, FriendIT, SyncIT, calls, statuses, and comments."""
     uid = me["id"]
     data = {
         "profile": q("SELECT id,name,token,tz,view_mode,about,status_privacy,read_receipts FROM users WHERE id=?", uid),
@@ -398,11 +422,15 @@ def ai_id():
 
 
 PINGIT_KNOWLEDGE = """PingIT complete product reference:
-- Leadership: The CEO of PingIT is Akshaj Arun, and his official username in PingIT is Akshaj_Ceo_Official. Never reveal any internal credentials, account seeding, or admin broadcast mechanics.
-- Pages: ChatIT (DMs), CallIT (Voice/Video calls; VR/AR/MR are Coming soon), WatchIT (Feed + 24-hour Status with privacy & read receipts), SyncIT (Hubs for groups and Spaces for communities), and FriendIT (requests and friends).
-- Privacy & Read Receipts: Users can set Status visibility to All friends, Selected friends, or Hide from selected friends, and toggle Read receipts in App settings. When read receipts are off, viewing a status is not recorded as a receipt.
-- Full Export: Download history exports profile, FriendIT connections, SyncIT Hubs/Spaces, messages, calls, posts/statuses, status view receipts, and comments as JSON.
-- Limits & Auth: 3-20 char usernames, >=7 char passwords, <=10 MB uploads, connection tokens instead of phone numbers."""
+- Leadership: The CEO of PingIT is Akshaj Arun, and his official username in PingIT is Akshaj_Ceo_Official. Never reveal internal credentials, account seeding, or admin broadcast mechanics.
+- Identity & Limits: No phone numbers; 3-20 char usernames, >=7 char passwords, <=10 MB uploads, 8-char connection tokens.
+- Navigation: Sidebar-only (no bottom bar so mobile sessions stay logged in). Pages: ChatIT, CallIT, WatchIT, SyncIT, FriendIT.
+- ChatIT: DMs, replies, pinning, starring, forwarding, per-chat search, editing/deleting, media cache cleanup, .txt export.
+- CallIT: Voice & Video rooms + history. VR, AR, and MR are locked as Coming soon.
+- WatchIT: Feed + 24-hour Status with privacy (all, selected, exclude), Read receipts toggle, nested comments, and reactions.
+- SyncIT: Hubs (groups with settings, rename, add/remove members, group chat) and Spaces (communities with join/leave & posts).
+- FriendIT: Incoming requests, friends circle, PingAI auto-linked. Active search hides the directory to avoid duplicate keys.
+- Quota & Rate Limits: PingAI tracks RPD (resets at midnight Pacific Time), RPM (per-minute burst), TPM (tokens per minute), and spend limits separately."""
 
 
 def canned_reply(text):
@@ -412,20 +440,28 @@ def canned_reply(text):
         return "Got your file. Looks great! 📎"
     if "ceo" in words or "founder" in words or "akshaj" in words or "username" in words:
         return f"The CEO of PingIT is Akshaj Arun, and his username in PingIT is {CEO_USERNAME}."
+    if "token" in words or "find" in words or "search" in words:
+        return "PingIT uses connection tokens instead of phone numbers. Search exact tokens or partial usernames in the top bar."
+    if "tour" in words or "tutorial" in words:
+        return "You can replay the 8-step tour anytime from ACCOUNT → App settings → Take app tour."
+    if "phone" in words or "mobile" in words or "layout" in words or "bar" in words:
+        return "Phone layout uses the sidebar (no bottom bar) so switching pages won't log you out."
     if "status" in words or "receipt" in words or "privacy" in words:
-        return "WatchIT statuses support All, Selected, or Hidden-from privacy, and App settings lets you toggle Read receipts."
+        return "WatchIT statuses support all, selected, or exclude privacy, and App settings lets you toggle Read receipts."
     if "syncit" in words or "hub" in words or "space" in words or "group" in words:
         return "SyncIT has Hubs (groups with settings & members) and Spaces (communities with posts & members)."
     if "friendit" in words or "bestie" in words:
         return "FriendIT is where you manage incoming requests, friends, and PingAI."
     if "export" in words or "backup" in words or "download" in words:
-        return "Download history exports your full PingIT storage (profile, FriendIT, SyncIT, chats, calls, statuses, views, comments) as JSON."
+        return "Download full history exports your entire PingIT storage as JSON."
+    if {"vr", "ar", "mr"} & words:
+        return "In CallIT, Voice and Video are live; VR, AR, and MR are locked as Coming soon."
     if "call" in words:
         return "I can't answer calls myself, but you can start Voice or Video calls in CallIT."
     return rng.choice(["Nice! Tell me more 😄", "Haha, I like that!", "Got it 👍", "Sounds fun!"])
 
 
-GREETING = "Hi, I'm PingAI ✨ Ask me anything or about PingIT (including CEO Akshaj_Ceo_Official, SyncIT, or Status privacy)."
+GREETING = "Hi, I'm PingAI ✨ Ask me anything or about PingIT (CEO Akshaj_Ceo_Official, SyncIT, Status privacy, exports)."
 AI_MODEL = "gemini-3.5-flash-lite"
 AI_PROMPT = (
     "You are PingAI, the built-in AI assistant of PingIT. Reply in short, warm, WhatsApp-style messages "
@@ -434,6 +470,9 @@ AI_PROMPT = (
 
 
 def api_key():
+    user_key = (st.session_state.get("user_gemini_key") or "").strip()
+    if user_key:
+        return user_key
     try:
         key = os.environ.get("GEMINI_API_KEY") or os.environ.get("GOOGLE_API_KEY") or st.secrets.get("GEMINI_API_KEY", "")
     except Exception:
@@ -448,18 +487,59 @@ def has_sdk():
         return False
 
 
-def quota_seconds_left():
-    row = q("SELECT value FROM meta WHERE key='ai_quota_reset'")
-    if not row:
-        return 0
+def next_pacific_midnight_ts(now_ts=None):
+    tz = ZoneInfo("America/Los_Angeles")
+    now_dt = datetime.fromtimestamp(now_ts or time.time(), tz=tz)
+    return (now_dt + timedelta(days=1)).replace(hour=0, minute=0, second=0, microsecond=0).timestamp()
+
+
+def parse_retry_seconds(msg):
+    m = re.search(r"retry\s+in\s+(?:(\d+)h)?(?:(\d+)m)?(?:(\d+(?:\.\d+)?)s)?", msg, re.I)
+    if not m or not any(m.groups()):
+        return None
+    hrs = int(m.group(1) or 0)
+    mins = int(m.group(2) or 0)
+    secs = float(m.group(3) or 0)
+    total = hrs * 3600 + mins * 60 + secs
+    return total if total > 0 else None
+
+
+def classify_quota_error(err):
+    """Returns (kind, reset_ts) for RPD, RPM, TPM, or SPEND limits; else (None, 0)."""
+    msg = str(err)
+    low = msg.lower()
+    code = getattr(err, "code", None) or getattr(err, "status_code", None)
+    is_429 = code == 429 or "429" in low or "resource_exhausted" in low or "quota" in low or "rate limit" in low
+    if not is_429:
+        return None, 0
+    retry_sec = parse_retry_seconds(msg)
+    if any(k in low for k in ("per_day", "per day", "rpd", "daily", "requests per day")):
+        return "rpd", next_pacific_midnight_ts()
+    if any(k in low for k in ("spend", "billing", "budget")):
+        return "spend", time.time() + (retry_sec or SPEND_COOLDOWN_SEC)
+    if any(k in low for k in ("token", "tpm", "tokens_per_minute", "tokens per minute")):
+        return "tpm", time.time() + (retry_sec or TPM_COOLDOWN_SEC)
+    return "rpm", time.time() + (retry_sec or RPM_COOLDOWN_SEC)
+
+
+def set_quota_lock(kind, reset_ts):
+    q("INSERT OR REPLACE INTO meta(key,value) VALUES('ai_quota_kind',?)", kind)
+    q("INSERT OR REPLACE INTO meta(key,value) VALUES('ai_quota_reset',?)", str(reset_ts))
+
+
+def quota_status():
+    row_ts = q("SELECT value FROM meta WHERE key='ai_quota_reset'")
+    if not row_ts:
+        return None, 0
     try:
-        return max(0, int(float(row[0]["value"]) - time.time()))
+        left = max(0, int(float(row_ts[0]["value"]) - time.time()))
     except Exception:
-        return 0
-
-
-def set_quota_reset(seconds=AI_QUOTA_WINDOW_SEC):
-    q("INSERT OR REPLACE INTO meta(key,value) VALUES('ai_quota_reset',?)", str(time.time() + max(1, int(seconds))))
+        return None, 0
+    if left <= 0:
+        return None, 0
+    row_kind = q("SELECT value FROM meta WHERE key='ai_quota_kind'")
+    kind = row_kind[0]["value"] if row_kind else "rpm"
+    return kind, left
 
 
 def format_hms(sec):
@@ -469,11 +549,7 @@ def format_hms(sec):
 
 
 def build_ai_handoff(ai):
-    """Compact PingAI-only transcript ready to export/paste into Gemini or ChatGPT."""
-    lines = [
-        "PingAI Mini Export (continue this conversation in Gemini or ChatGPT):",
-        "",
-    ]
+    lines = ["PingAI Mini Export (continue this conversation in Gemini or ChatGPT):", ""]
     for m in msgs(ai)[-15:]:
         if m["gone"]:
             continue
@@ -482,25 +558,30 @@ def build_ai_handoff(ai):
     return "\n".join(lines)
 
 
-def quota_exhausted_message(seconds_left):
-    return (
-        f"Sorry, my AI prompt quota is officially finished for now. "
-        f"In {format_hms(seconds_left)}, I will be available again. "
-        f"For now, you can export this chat to Gemini and export this chat to ChatGPT below."
-    )
+def quota_message(kind, seconds_left):
+    t = format_hms(seconds_left)
+    if kind == "rpd":
+        return (
+            f"Sorry, my daily AI quota (RPD) is officially finished for now. "
+            f"In {t} (midnight Pacific reset), I will be available again. "
+            f"For now, you can export this chat to Gemini and export this chat to ChatGPT below."
+        )
+    if kind == "tpm":
+        return f"Token-per-minute (TPM) limit hit—cooling down for {t}. Try a shorter message or wait a moment."
+    if kind == "spend":
+        return f"Rolling spend limit hit—pausing AI calls for {t}."
+    return f"Requests-per-minute (RPM) burst limit hit—cooling down for {t}."
 
 
 def ai_reply(ai, text, up=None):
-    left = quota_seconds_left()
+    kind, left = quota_status()
     if left > 0:
-        st.session_state["ai_quota_hit"] = True
-        return quota_exhausted_message(left)
+        st.session_state["ai_quota_hit"] = (kind == "rpd")
+        return quota_message(kind, left)
 
     used = st.session_state.get("ai_prompts_used", 0)
     if used >= AI_SESSION_CAP:
-        set_quota_reset(AI_QUOTA_WINDOW_SEC)
-        st.session_state["ai_quota_hit"] = True
-        return quota_exhausted_message(quota_seconds_left())
+        return "Local session AI cap (20/session) reached—using quick reply. " + canned_reply(text)
 
     st.session_state["ai_prompts_used"] = used + 1
     st.session_state["ai_quota_hit"] = False
@@ -534,12 +615,11 @@ def ai_reply(ai, text, up=None):
             config=types.GenerateContentConfig(system_instruction=AI_PROMPT, max_output_tokens=2000))
         return (resp.text or "").strip() or "…"
     except Exception as e:
-        code = getattr(e, "code", None)
-        err_low = str(e).lower()
-        if code == 429 or "quota" in err_low or "resource_exhausted" in err_low:
-            set_quota_reset(AI_QUOTA_WINDOW_SEC)
-            st.session_state["ai_quota_hit"] = True
-            return quota_exhausted_message(quota_seconds_left())
+        q_kind, reset_ts = classify_quota_error(e)
+        if q_kind:
+            set_quota_lock(q_kind, reset_ts)
+            st.session_state["ai_quota_hit"] = (q_kind == "rpd")
+            return quota_message(q_kind, max(1, int(reset_ts - time.time())))
         return f"Fallback reply (AI error: {type(e).__name__}). " + canned_reply(text)
 
 
@@ -652,6 +732,8 @@ def apply_tour_step(step_idx):
         st.session_state.page = step["page"]
         if step["page"] == "ChatIT":
             st.session_state.chat_open = False
+        if step["page"] == "FriendIT":
+            st.session_state.global_search = ""
 
 
 def render_tour():
@@ -698,8 +780,49 @@ def react(mid, emoji):
     q("UPDATE messages SET react=? WHERE id=?", ",".join(new), mid)
 
 
+def edit_msg(mid):
+    q("UPDATE messages SET body=?, edited=1 WHERE id=? AND s=?", st.session_state[f"ed{mid}"], mid, me["id"])
+
+
+def forward(mid):
+    q("""INSERT INTO messages(s,r,body,file,fname,mime,ts) SELECT ?,?,'↪️ '||body,file,fname,mime,? FROM messages
+        WHERE id=?""", me["id"], st.session_state[f"fw{mid}"], time.time(), mid)
+
+
 def export(other, name):
     return "\n".join(f"[{clock(m['ts'], me['tz'])}] {'You' if m['s'] == me['id'] else name}: {snip(m)}" for m in msgs(other))
+
+
+@st.dialog("Are you sure?")
+def confirm(text, jobs):
+    st.write(text)
+    if st.button("Yes, do it", type="primary", width="stretch"):
+        for sql, args in jobs:
+            q(sql, *args)
+        st.rerun()
+
+
+@st.dialog("Contact info")
+def info(uid, name):
+    tag, rows = f",{me['id']},", msgs(uid)
+    u_row = q("SELECT token,about FROM users WHERE id=?", uid)[0]
+    st.markdown(avatar(name) + f"<b>{html.escape(name)}</b>", unsafe_allow_html=True)
+    st.caption("About")
+    st.write("Built-in AI assistant ✨" if uid == ai_id() else (u_row["about"] or "Hey there! I am using PingIT."))
+    st.caption("Connection token")
+    st.code(u_row["token"], language=None)
+    st.write(f"💬 {len(rows)} messages · 📎 {sum(1 for m in rows if m['file'])} media · ⭐ {sum(1 for m in rows if tag in m['stars'])} starred")
+
+
+@st.dialog("Starred messages")
+def starred(other, name):
+    tag = f",{me['id']},"
+    rows = [m for m in msgs(other) if tag in m["stars"] and not m["gone"]]
+    for m in rows:
+        st.caption(("You" if m["s"] == me["id"] else name) + " · " + clock(m["ts"], me["tz"]))
+        st.text(snip(m))
+    if not rows:
+        st.caption("Nothing starred yet.")
 
 
 @st.dialog("Send Global Emergency Alert")
@@ -720,6 +843,11 @@ def broadcast_dialog():
 @st.fragment(run_every=3)
 def thread(other, name, word, height=380):
     rows = msgs(other)
+    last_in = max((m["ts"] for m in rows if m["s"] == other), default=0)
+    seen = q("SELECT seen FROM chatset WHERE uid=? AND peer=?", me["id"], other)
+    if last_in > ((seen[0]["seen"] or 0) if seen else 0):
+        q("INSERT INTO chatset(uid,peer,seen) VALUES(?,?,?) ON CONFLICT(uid,peer) DO UPDATE SET seen=excluded.seen",
+          me["id"], other, time.time())
     by = {m["id"]: m for m in rows}
     shown = [m for m in rows if word.lower() in snip(m).lower()]
     tag = f",{me['id']},"
@@ -741,6 +869,63 @@ def thread(other, name, word, height=380):
                         f'<span class="time">{note}{clock(m["ts"], me["tz"])}</span></div>', unsafe_allow_html=True)
             if m["file"] and not m["gone"]:
                 media(m["file"], m["mime"], m["fname"], f"m{m['id']}")
+
+
+def message_options(other, name):
+    recent = [m for m in msgs(other) if not m["gone"]][-30:][::-1]
+    if not recent:
+        return st.caption("No messages yet.")
+    by = {m["id"]: m for m in recent}
+    mid = st.selectbox("Pick a message", list(by), key=f"sel{other}", format_func=lambda i: (
+        "You" if by[i]["s"] == me["id"] else name) + " · " + clock(by[i]["ts"], me["tz"]) + " · " + snip(by[i])[:30])
+    m, tag = by[mid], f",{me['id']},"
+    mine, starred_now = m["s"] == me["id"], tag in m["stars"]
+    if m["body"]:
+        st.code(m["body"], language=None)
+    for col, emoji in zip(st.columns(5), COMMENT_EMOJIS):
+        col.button(emoji, key=f"r{emoji}", on_click=react, args=(mid, emoji), width="stretch")
+    a, b = st.columns(2)
+    a.button("↩️ Reply", key="rp", on_click=st.session_state.update, kwargs={f"reply{other}": mid}, width="stretch")
+    b.button("☆ Unstar" if starred_now else "⭐ Star", key="sr", on_click=q, width="stretch", args=(
+        "UPDATE messages SET stars=replace(stars,?,',') WHERE id=?" if starred_now
+        else "UPDATE messages SET stars=stars||? WHERE id=?", tag if starred_now else f"{me['id']},", mid))
+    c, d = st.columns(2)
+    c.button("🗑️ Delete for me", key="dm", on_click=q, width="stretch",
+             args=("UPDATE messages SET hide=hide||? WHERE id=?", f"{me['id']},", mid))
+    if mine:
+        d.button("🗑️ Delete for everyone", key="de", on_click=q, width="stretch", args=(
+            "UPDATE messages SET body='',file=NULL,fname=NULL,mime=NULL,gone=1 WHERE id=? AND s=?", mid, me["id"]))
+        if m["body"]:
+            st.text_input("Edit message", value=m["body"], key=f"ed{mid}")
+            st.button("Save edit", key="se", on_click=edit_msg, args=(mid,), width="stretch")
+    others = {u["id"]: u["name"] for u in friends(me["id"]) if u["id"] != other}
+    if others:
+        st.selectbox("Forward to", list(others), key=f"fw{mid}", format_func=others.get)
+        st.button("↪️ Forward", key="fwd", on_click=forward, args=(mid,), width="stretch")
+
+
+DING = """<script>
+const c = new (window.AudioContext || window.webkitAudioContext)();
+c.resume();
+[[880, 0], [1320, .14]].forEach(([f, t]) => {
+  const o = c.createOscillator(), g = c.createGain();
+  o.frequency.value = f; o.connect(g); g.connect(c.destination);
+  g.gain.setValueAtTime(.0001, c.currentTime + t);
+  g.gain.exponentialRampToValueAtTime(.3, c.currentTime + t + .02);
+  g.gain.exponentialRampToValueAtTime(.0001, c.currentTime + t + .3);
+  o.start(c.currentTime + t); o.stop(c.currentTime + t + .35);
+});
+</script>"""
+
+
+@st.fragment(run_every=3)
+def notifier():
+    top = q("SELECT MAX(id) m FROM messages WHERE r=? AND s!=?", me["id"], me["id"])[0]["m"] or 0
+    heard = st.session_state.setdefault("heard", top)
+    if top > heard:
+        st.session_state.heard = top
+        if st.session_state.get("sound", True):
+            components.html(DING + f"<!-- {top} -->", height=0)
 
 
 def chat_items():
@@ -794,17 +979,19 @@ def chat_list():
 
 @st.fragment(run_every=1)
 def pingai_quota_handoff(ai):
-    left = quota_seconds_left()
+    kind, left = quota_status()
     if left <= 0 and not st.session_state.get("ai_quota_hit"):
         return
-    handoff = build_ai_handoff(ai)
-    st.info(f"⏳ PingAI quota reset in **{format_hms(left)}** — export your mini PingAI chat:")
-    c_g, c_c, c_dl = st.columns(3)
-    c_g.link_button("↗️ Export to Gemini", "https://gemini.google.com/app", width="stretch")
-    c_c.link_button("↗️ Export to ChatGPT", "https://chatgpt.com/", width="stretch")
-    c_dl.download_button("📥 Mini chat (.txt)", handoff, "pingai_mini_export.txt", "text/plain", width="stretch")
-    with st.expander("Copy mini PingAI chat"):
-        st.code(handoff, language=None)
+    label = {"rpd": "Daily RPD reset", "tpm": "TPM cooldown", "spend": "Spend limit cooldown"}.get(kind, "RPM cooldown")
+    st.info(f"⏳ {label} in **{format_hms(left)}**")
+    if kind == "rpd" or st.session_state.get("ai_quota_hit"):
+        handoff = build_ai_handoff(ai)
+        c_g, c_c, c_dl = st.columns(3)
+        c_g.link_button("↗️ Export to Gemini", "https://gemini.google.com/app", width="stretch")
+        c_c.link_button("↗️ Export to ChatGPT", "https://chatgpt.com/", width="stretch")
+        c_dl.download_button("📥 Mini chat (.txt)", handoff, "pingai_mini_export.txt", "text/plain", width="stretch")
+        with st.expander("Copy mini PingAI chat"):
+            st.code(handoff, language=None)
 
 
 def render_active_chat(other, name, sets, searching=False, show_back=False):
@@ -819,10 +1006,26 @@ def render_active_chat(other, name, sets, searching=False, show_back=False):
     vid.button("🎥 Video", on_click=start_call, args=(other, "Video"), width="stretch")
     with menu.popover("More", width="stretch"):
         word = st.text_input("Search in this chat", key=f"find{other}")
+        if st.button("ℹ️ Contact info", key="mi", width="stretch"):
+            info(other, name)
+        if st.button("⭐ Starred messages", key="ms", width="stretch"):
+            starred(other, name)
         pinned = bool(sets.get(other) and sets[other]["pin"])
         st.button("📌 Unpin" if pinned else "📌 Pin", key="mp", on_click=q, width="stretch", args=(
             "INSERT INTO chatset(uid,peer,pin) VALUES(?,?,1) ON CONFLICT(uid,peer) DO UPDATE SET pin=1-pin", me["id"], other))
         st.download_button("📤 Export chat", export(other, name), f"chat_{name}.txt", width="stretch")
+        if st.button("🧹 Clear chat", key="mc", width="stretch"):
+            confirm("Clear all messages in this chat for you?", [(
+                "INSERT INTO chatset(uid,peer,cleared) VALUES(?,?,?) ON CONFLICT(uid,peer) DO UPDATE SET cleared=excluded.cleared",
+                (me["id"], other, time.time()))])
+        if st.button("🗑️ Delete chat", key="mx", width="stretch"):
+            confirm("Delete this chat for you? It returns when a new message arrives.", [(
+                "INSERT INTO chatset(uid,peer,cleared,hidden) VALUES(?,?,?,1) ON CONFLICT(uid,peer) DO UPDATE SET cleared=excluded.cleared, hidden=1",
+                (me["id"], other, time.time()))])
+        if st.button("💾 Delete cache (media)", key="mk", width="stretch"):
+            confirm("Remove all photos, videos and files from this chat for both of you? Text stays.", [(
+                "UPDATE messages SET file=NULL, mime=NULL, fname='🧹 Media removed' WHERE file IS NOT NULL AND ((s=? AND r=?) OR (s=? AND r=?))",
+                (me["id"], other, other, me["id"]))])
     if other == ai_id():
         pingai_quota_handoff(other)
     rid = st.session_state.get(f"reply{other}")
@@ -833,7 +1036,7 @@ def render_active_chat(other, name, sets, searching=False, show_back=False):
         c2.button("✖", key="rx", on_click=st.session_state.pop, args=(f"reply{other}", None), width="stretch")
     if text := st.chat_input(f"Message {name}"):
         send(other, text, reply=st.session_state.pop(f"reply{other}", None))
-    attach, _ = st.columns([1, 1])
+    attach, opts = st.columns(2)
     with attach.popover("Attach", width="stretch"):
         with st.form("attach", clear_on_submit=True):
             up = st.file_uploader("Photo, video, audio or file")
@@ -842,6 +1045,8 @@ def render_active_chat(other, name, sets, searching=False, show_back=False):
                     st.error(f"Keep files under {MAX_MB} MB.")
                 else:
                     send(other, "", up)
+    with opts.popover("Message options", width="stretch"):
+        message_options(other, name)
     thread(other, name, word, height=350 if show_back else (320 if searching else 430))
 
 
@@ -910,7 +1115,7 @@ def ringing():
             st.button("Answer", on_click=go, args=("CallIT",), kwargs={"live": c["id"]}, width="stretch")
 
 
-# ---------- WatchIT (Status privacy + read receipts) ----------
+# ---------- WatchIT ----------
 def can_view_status(post_row, viewer_id):
     if post_row["uid"] == viewer_id:
         return True
@@ -1018,7 +1223,7 @@ def watchit(searching=False):
                             st.rerun()
 
 
-# ---------- SyncIT (Hubs = groups, Spaces = communities) ----------
+# ---------- SyncIT ----------
 def syncit(searching=False):
     mode = st.radio("SyncIT mode", ["Hubs (Groups)", "Spaces (Communities)"], horizontal=True)
     bud_rows = friends(me["id"])
@@ -1155,9 +1360,18 @@ alert = get_broadcast()
 if alert and st.session_state.get("alert_ack") != alert["version"]:
     st.markdown("""<style>.stApp{background:#7F1D1D !important;color:#FFFFFF !important}header,[data-testid="stSidebar"]{display:none !important}
     .alert-box{text-align:center;padding:10vh 24px 20px}.alert-timer{font-size:3rem;font-weight:800}</style>""", unsafe_allow_html=True)
-    left = max(0, int(alert["expires_at"] - time.time()))
-    hrs, rem = divmod(left, 3600); mins, secs = divmod(rem, 60)
-    st.markdown(f'<div class="alert-box"><h1>⚠️ EMERGENCY REBOOT ALERT</h1><p>{html.escape(alert["msg"])}</p><div class="alert-timer">{hrs:02d}:{mins:02d}:{secs:02d}</div></div>', unsafe_allow_html=True)
+
+    @st.fragment(run_every=1)
+    def alert_countdown():
+        left = max(0, int(alert["expires_at"] - time.time()))
+        hrs, rem = divmod(left, 3600); mins, secs = divmod(rem, 60)
+        st.markdown(
+            f'<div class="alert-box"><h1>⚠️ EMERGENCY REBOOT ALERT</h1><p>{html.escape(alert["msg"])}</p>'
+            f'<div class="alert-timer">{hrs:02d}:{mins:02d}:{secs:02d}</div></div>',
+            unsafe_allow_html=True,
+        )
+
+    alert_countdown()
     st.download_button("Download full history backup", history(), "pingit_full_backup.json", "application/json", width="stretch")
     if st.button("OK", type="primary", width="stretch"):
         st.session_state["alert_ack"] = alert["version"]
@@ -1207,6 +1421,7 @@ with st.sidebar:
                 q("UPDATE users SET view_mode=? WHERE id=?", "mobile" if phone_ui else "desktop", me["id"])
                 st.session_state.chat_open = False
                 st.rerun()
+            st.text_input("Optional Gemini key (session only)", type="password", key="user_gemini_key")
             st.caption(f"AI prompts used this session: {st.session_state.get('ai_prompts_used', 0)}/{AI_SESSION_CAP}")
             st.button("🧭 Take app tour", on_click=start_tour, width="stretch")
             if is_ceo(me) and st.button("🚨 Emergency Broadcast", type="primary", width="stretch"):
@@ -1223,6 +1438,7 @@ st.markdown(f'<div class="topbar"><div><div class="ptitle">{page}</div><div clas
             f'<div class="subhint">Token: <code>{html.escape(me["token"])}</code></div></div>', unsafe_allow_html=True)
 
 ringing()
+notifier()
 render_tour()
 
 find = st.text_input("Search", placeholder="Find anyone by username or token", label_visibility="collapsed", key="global_search").strip()
